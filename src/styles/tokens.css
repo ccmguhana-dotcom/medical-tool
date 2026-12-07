@@ -1,0 +1,26 @@
+/* Design tokens copied from reference/platform-console-prototype.html (:root). */
+:root {
+  color-scheme: light;
+  --bg: #f6f9fc;
+  --surface: #fff;
+  --ink: #10243a;
+  --muted: #4f6478;
+  --line: #dde8f2;
+  --blue: #bae6fd;
+  --blue-hover: #9fdbfc;
+  --blue-ink: #082f49;
+  --link: #0369a1;
+  --soft: #eef8fe;
+  --r: 12px;
+
+  /* Extra tokens that the prototype hard-coded inline. */
+  --border-input: #b9cfe2;
+  --accent: #38bdf8;
+  --accent-strong: #0ea5e9;
+  --primary-border: #7dd3fc;
+  --danger-ink: #93251b;
+  --danger-line: #b42318;
+  --warn-bg: #fff3d1;
+  --warn-ink: #714600;
+  --font: 'Times New Roman', Times, serif;
+}

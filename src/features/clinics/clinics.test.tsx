@@ -1,0 +1,152 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { server } from '@/mocks/server';
+import { setMockScenario } from '@/mocks/data';
+import { renderApp } from '@/test/utils';
+
+const rowNames = () =>
+  screen
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('link')[0]?.textContent);
+
+async function openList(path = '/clinics') {
+  const utils = renderApp(path, { signedIn: true });
+  await screen.findByText(/Showing \d+ of/);
+  return utils;
+}
+
+describe('Clinics list', () => {
+  it('shows the reference columns, ordered by soonest expiry', async () => {
+    await openList();
+    const headers = within(screen.getAllByRole('row')[0]!).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers.slice(0, 6)).toEqual(['Clinic', 'Plan', 'Status', 'Expiry date', 'Users', 'WhatsApp messages']);
+    const names = rowNames();
+    expect(names[0]).toBe('Sample Clinic D'); // expired 56 days ago
+    expect(names[1]).toBe('Sample Clinic K');
+    expect(screen.getByText('Showing 13 of 13 clinics · soonest expiry first')).toBeInTheDocument();
+  });
+
+  it('shows plan, status badge, expiry with relative days, users and WhatsApp usage', async () => {
+    await openList();
+    const row = screen.getByRole('link', { name: 'Kumar Clinic' }).closest('tr')!;
+    expect(within(row).getByText('Salem')).toBeInTheDocument();
+    expect(within(row).getByText('Basic')).toBeInTheDocument();
+    expect(within(row).getByText('3 months')).toBeInTheDocument();
+    expect(within(row).getByText('Grace')).toBeInTheDocument();
+    expect(within(row).getByText('28 Nov 2026')).toBeInTheDocument();
+    expect(within(row).getByText('7 days ago')).toBeInTheDocument();
+    expect(within(row).getByText('95 of 300')).toBeInTheDocument();
+  });
+
+  it('searches by clinic name and by city, and keeps the search in the URL', async () => {
+    const { router } = await openList();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('searchbox', { name: 'Search by clinic name or city' }), 'salem');
+    await waitFor(() => expect(rowNames()).toEqual(['Kumar Clinic', 'Sample Clinic H']));
+    expect(router.state.location.search).toBe('?q=salem');
+    expect(screen.getByText('Showing 2 of 13 clinics · soonest expiry first')).toBeInTheDocument();
+
+    await user.clear(screen.getByRole('searchbox'));
+    await user.type(screen.getByRole('searchbox'), 'sri');
+    await waitFor(() => expect(rowNames()).toEqual(['Sri Clinic']));
+  });
+
+  it('applies quick filter and plan together, then clears everything', async () => {
+    const { router } = await openList();
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText('Show'), 'exp30');
+    await waitFor(() => expect(router.state.location.search).toBe('?show=exp30'));
+    await waitFor(() => expect(rowNames()).toEqual(['Sample Clinic F', 'Sample Clinic B', 'Sample Clinic G', 'Sample Clinic C', 'Sample Clinic H']));
+
+    await user.selectOptions(await screen.findByLabelText('Plan'), 'Basic');
+    await waitFor(() => expect(rowNames()).toEqual(['Sample Clinic G', 'Sample Clinic C']));
+    expect(router.state.location.search).toBe('?show=exp30&plan=basic');
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(rowNames()).toHaveLength(13));
+    expect(router.state.location.search).toBe('');
+    expect(screen.getByLabelText('Show')).toHaveValue('all');
+    expect(screen.getByLabelText('Plan')).toHaveValue('all');
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+  });
+
+  it('restores filters from the URL on first load', async () => {
+    await openList('/clinics?show=readonly&plan=basic');
+    await waitFor(() => expect(rowNames()).toEqual(['Sample Clinic D', 'Sample Clinic J']));
+    expect(screen.getByLabelText('Show')).toHaveValue('readonly');
+  });
+
+  it('includes day-15 and excludes day-16 for "Expiring in 15 days"', async () => {
+    await openList('/clinics?show=exp15');
+    await waitFor(() => expect(rowNames()).toEqual(['Sample Clinic F', 'Sample Clinic B', 'Sample Clinic G']));
+  });
+
+  it('shows a no-match state with a working Clear filters button', async () => {
+    await openList('/clinics?q=zzz');
+    expect(await screen.findByText('No clinics match')).toBeInTheDocument();
+    await userEvent.setup().click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!);
+    await waitFor(() => expect(rowNames()).toHaveLength(13));
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+  });
+
+  it('shows an empty state when there are no clinics at all', async () => {
+    setMockScenario('empty');
+    renderApp('/clinics', { signedIn: true });
+    expect(await screen.findByText('No clinics yet')).toBeInTheDocument();
+  });
+
+  it('shows a loading state, then an error state that can be retried', async () => {
+    server.use(http.get('http://localhost:3000/api/clinics', () => HttpResponse.json({ code: 'BOOM' }, { status: 500 })));
+    renderApp('/clinics', { signedIn: true });
+    expect(await screen.findByText('Loading clinics…')).toBeInTheDocument();
+    expect(await screen.findByText('Could not load clinics')).toBeInTheDocument();
+    server.resetHandlers(); // the "server" recovers
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText(/Showing 13 of 13/);
+  });
+
+  it('keeps unknown filter values harmless', async () => {
+    await openList('/clinics?show=bogus');
+    expect(screen.getByLabelText('Show')).toHaveValue('all');
+    expect(rowNames()).toHaveLength(13);
+  });
+});
+
+describe('Clinic detail modal route', () => {
+  it('opens from a row, keeps the filters in the URL, and closes back to the filtered list', async () => {
+    const { router } = await openList('/clinics?show=grace');
+    const user = userEvent.setup();
+    await waitFor(() => expect(rowNames()).toContain('Kumar Clinic'));
+    await user.click(screen.getByRole('link', { name: 'Kumar Clinic' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kumar Clinic' });
+    expect(router.state.location.pathname).toBe('/clinics/s2');
+    expect(router.state.location.search).toBe('?show=grace');
+    expect(within(dialog).getByText(/Not implemented yet/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /renew|suspend|change plan/i })).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Close clinic details' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(router.state.location.pathname).toBe('/clinics');
+    expect(router.state.location.search).toBe('?show=grace');
+  });
+
+  it('renders the list behind the modal on a direct visit, and Escape returns to /clinics', async () => {
+    const { router } = renderApp('/clinics/s1', { signedIn: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Sri Clinic' });
+    expect(within(dialog).getByText('Active')).toBeInTheDocument();
+    expect(await screen.findByText(/Showing 13 of 13/)).toBeInTheDocument(); // list is mounted behind
+    await userEvent.setup().keyboard('{Escape}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/clinics'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('shows a clear message for an unknown clinic and still closes to /clinics', async () => {
+    const { router } = renderApp('/clinics/does-not-exist', { signedIn: true });
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Clinic not found')).toBeInTheDocument();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Close clinic details' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/clinics'));
+  });
+});

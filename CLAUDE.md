@@ -1,0 +1,33 @@
+# Clinic Platform Console (frontend)
+
+Internal console for the Platform Admin team to manage clinic subscriptions. **Scope: Platform Console only.**
+Never build the Clinic App, doctor, nurse, patient or clinical workflows here.
+
+## Stack
+React 19 · TypeScript (strict) · Vite · React Router 7 · TanStack Query 5 · React Hook Form + Zod 4 · Mantine 9 (restyled with CSS) · MSW 3 (dev mock API) · Vitest + React Testing Library.
+Future backend: Spring Boot + PostgreSQL (not in this repo).
+
+## Commands
+- `npm run dev` start (mock API, http://localhost:5173)
+- `npm run check` typecheck + lint + tests + production build (run before finishing any change)
+- `npm run typecheck` · `npm run lint` · `npm test` · `npm run build`
+
+## Design rules (do not break)
+- Source of truth for look and labels: `reference/platform-console-prototype.html` (read-only, never edit; never reuse its minified bundle).
+- Times New Roman, tokens in `src/styles/tokens.css`, class names in `src/styles/console.css` mirror the prototype.
+- Top navigation (Clinics · Plans · Audit log). No sidebar, no generic dashboard look.
+- Mantine is themed to match; Mantine CSS is imported as a CSS layer so our unlayered CSS wins.
+- Table becomes cards under 760px, exactly like the prototype.
+
+## Architecture rules
+- Feature folders: `src/features/{auth,clinics,plans,audit}`, shared code in `src/shared`, app wiring in `src/app`, dev-only mocks in `src/mocks`.
+- One typed fetch client (`src/shared/api/http.ts`) for mock and real mode; responses validated with Zod. Same TanStack Query hooks in both modes.
+- `VITE_API_MODE` must be explicit. Mock mode works only on the dev server; no silent fallback from real to mock.
+- Status, days-to-expiry, search, filter and sort are **server** logic (mocked in `src/mocks`); the browser only displays them.
+- Subscription dates are date-only strings (`YYYY-MM-DD`); never `new Date("YYYY-MM-DD")` for display or arithmetic. Use `src/shared/lib/date.ts`.
+- Never put passwords/tokens/personal data in URLs, `localStorage` or `VITE_*` variables. No 2FA/OTP in this app.
+- Unfinished screens say "Not implemented yet" and must not contain buttons that pretend to succeed.
+- Do not invent business rules; unresolved ones live in `docs/open-decisions.md`.
+
+## Docs
+`docs/frontend-scope.md` · `docs/implementation-plan.md` · `docs/open-decisions.md` · `docs/auth-session-contract.md`
