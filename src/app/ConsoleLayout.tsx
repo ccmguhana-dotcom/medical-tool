@@ -2,6 +2,7 @@ import { notifications } from '@mantine/notifications';
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router';
 import { useAuth } from '@/features/auth/authContext';
+import { MockBanner } from '@/shared/ui/MockBanner';
 import { getEnv } from './env';
 
 const TABS = [
@@ -30,6 +31,7 @@ export function ConsoleLayout() {
       <a className="skip" href="#main">
         Skip to main content
       </a>
+      <MockBanner />
       <header className="top">
         <div className="top-in">
           <span className="brand">Platform Console</span>
@@ -52,7 +54,7 @@ export function ConsoleLayout() {
         <Outlet />
       </div>
       <footer>
-        {getEnv().apiMode === 'mock' ? 'Development mock API with fictional sample data. ' : ''}
+        {getEnv().apiMode === 'mock' ? 'Development mock API with fictional sample data.' : ''}
         The console shows clinic-level information only, never patient records.
       </footer>
     </>

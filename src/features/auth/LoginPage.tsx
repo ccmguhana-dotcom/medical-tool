@@ -8,6 +8,7 @@ import { getEnv } from '@/app/env';
 import { isApiError } from '@/shared/api/errors';
 import { usePageTitle } from '@/shared/lib/usePageTitle';
 import { Button } from '@/shared/ui/Button';
+import { MockBanner } from '@/shared/ui/MockBanner';
 import { LoadingState } from '@/shared/ui/states';
 import { useAuth } from './authContext';
 import { safeRedirectTarget } from './redirect';
@@ -61,6 +62,8 @@ export function LoginPage() {
   const isMock = getEnv().apiMode === 'mock';
 
   return (
+    <>
+      <MockBanner />
     <main className="narrow">
       <h1>Platform Console sign in</h1>
       <p className="muted">Internal team only. Sign in with your Platform Admin email and password.</p>
@@ -111,5 +114,6 @@ export function LoginPage() {
 
       {isMock && <p className="note">Development mock: use the fictional credentials from the README. This is a simulation, not real security. Do not enter a real password.</p>}
     </main>
+    </>
   );
 }

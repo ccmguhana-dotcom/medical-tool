@@ -1,4 +1,4 @@
-import { addDays, daysBetween, formatDate, localToday, parseDateOnly, relativeDaysText } from './date';
+import { addDays, addMonths, daysBetween, formatDate, localToday, parseDateOnly, relativeDaysText } from './date';
 
 describe('date-only helpers', () => {
   it('formats dates without shifting the day, whatever the timezone', () => {
@@ -31,10 +31,20 @@ describe('date-only helpers', () => {
   });
   it('words relative days like the prototype', () => {
     expect(relativeDaysText(0)).toBe('Today');
-    expect(relativeDaysText(1)).toBe('In 1 day');
-    expect(relativeDaysText(30)).toBe('In 30 days');
-    expect(relativeDaysText(31)).toBe('');
+    expect(relativeDaysText(1)).toBe('1 day left');
+    expect(relativeDaysText(30)).toBe('30 days left');
+    expect(relativeDaysText(31)).toBe('31 days left');
     expect(relativeDaysText(-1)).toBe('1 day ago');
     expect(relativeDaysText(-56)).toBe('56 days ago');
+  });
+
+  it('adds calendar months with month-end handling and no timezone drift', () => {
+    expect(addMonths('2026-12-05', 3)).toBe('2027-03-05');
+    expect(addMonths('2026-12-05', 12)).toBe('2027-12-05');
+    expect(addMonths('2026-08-31', 6)).toBe('2027-02-28'); // short month: last day
+    expect(addMonths('2027-11-30', 3)).toBe('2028-02-29'); // leap year
+    expect(addMonths('2028-01-31', 1)).toBe('2028-02-29');
+    expect(addMonths('2026-01-31', 3)).toBe('2026-04-30');
+    expect(addMonths('2026-03-31', -1)).toBe('2026-02-28');
   });
 });

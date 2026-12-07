@@ -16,10 +16,10 @@ export function ClinicTable({ clinics }: { clinics: ClinicSummary[] }) {
       <thead>
         <tr>
           <th>Clinic</th>
-          <th>Plan</th>
+          <th>Plan and duration</th>
           <th>Status</th>
-          <th>Expiry date</th>
-          <th className="num">Users</th>
+          <th>Expiry and days left</th>
+          <th className="num">Total users</th>
           <th>WhatsApp messages</th>
           <th>
             <span className="sr">Open</span>
@@ -45,11 +45,11 @@ export function ClinicTable({ clinics }: { clinics: ClinicSummary[] }) {
               <td data-label="Status">
                 <StatusBadge status={c.status} />
               </td>
-              <td data-label="Expiry date">
+              <td data-label="Expiry and days left">
                 {formatDate(c.expiry)}
                 {relative && <small>{relative}</small>}
               </td>
-              <td data-label="Users" className="num">
+              <td data-label="Total users" className="num">
                 {c.users}
               </td>
               <td data-label="WhatsApp messages">

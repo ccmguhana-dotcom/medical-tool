@@ -93,14 +93,15 @@ describe('protected routes and session handling', () => {
     expect(screen.queryByRole('heading', { name: 'Platform Console sign in' })).not.toBeInTheDocument();
   });
 
-  it('shows Not implemented for unfinished routes and a not-found page for unknown ones', async () => {
+  it('opens every console route directly, and shows a not-found page for unknown ones', async () => {
     const { router } = renderApp('/plans/new', { signedIn: true });
-    expect(await screen.findByText(/Not implemented yet/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'New plan' })).toBeInTheDocument();
     await router.navigate('/audit');
     expect(await screen.findByRole('heading', { name: 'Audit log' })).toBeInTheDocument();
-    expect(screen.getByText(/Not implemented yet/)).toBeInTheDocument();
+    await router.navigate('/plans');
+    expect(await screen.findByRole('heading', { name: 'Plans' })).toBeInTheDocument();
     await router.navigate('/plans/pro/edit');
-    expect(await screen.findByRole('heading', { name: 'Edit plan' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Edit plan: Pro' })).toBeInTheDocument();
     await router.navigate('/clinics/new');
     expect(await screen.findByRole('heading', { name: 'Onboard clinic' })).toBeInTheDocument();
     await router.navigate('/nowhere');

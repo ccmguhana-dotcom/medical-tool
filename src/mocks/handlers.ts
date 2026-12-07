@@ -1,13 +1,17 @@
 /**
  * DEVELOPMENT MOCK API (MSW). Same URLs and shapes the Spring Boot backend is expected to provide.
- * Endpoint names are PROPOSED until a backend contract exists.
+ * Endpoint names are PROPOSED until a backend contract exists (see README "Proposed API").
  */
-import { delay, http, HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw';
 import { getEnv } from '@/app/env';
 import { isQuickFilter } from '@/features/clinics/filters';
-import { allClinicSummaries, listPlans } from './data';
 import { queryClinics } from './clinicQuery';
+import { errorResponse, latency, protectedRoute, unauthenticated } from './guard';
+import { MockHttpError } from './errors';
+import * as svc from './service';
 import { endMockSession, hasMockSession, startMockSession } from './session';
+
+export { failNextRequest } from './guard';
 
 /** FICTIONAL development credentials. They exist only in this mock and are documented in the README. */
 export const MOCK_LOGIN = { email: 'platform.admin@example.com', password: 'ConsoleDev#2026' } as const;
@@ -16,40 +20,21 @@ export const MOCK_FAILING_EMAIL = 'server-error@example.com';
 
 export const MOCK_USER = { id: 'u-platform-1', name: 'Platform Admin', email: MOCK_LOGIN.email, role: 'PLATFORM_ADMIN' } as const;
 
-let failNext: { status: number; route: string | null } | null = null;
-/** Dev/test hook: make the next protected request (optionally only to one route, e.g. "clinics") fail. */
-export function failNextRequest(status: number | null, route: string | null = null): void {
-  failNext = status === null ? null : { status, route };
-}
-
-const error = (status: number, code: string, message: string) => HttpResponse.json({ code, message }, { status });
-const unauthenticated = () => error(401, 'UNAUTHENTICATED', 'Sign in required.');
+const jsonBody = async (request: Request) => (await request.json().catch(() => null)) as unknown;
 
 export function createHandlers() {
   const base = getEnv().apiBaseUrl;
-  const latency = () => delay(getEnv().mockLatencyMs);
-
-  /** Runs a protected handler: needs a session, honours failNextRequest. */
-  const protectedRoute = async (route: string, respond: () => Response): Promise<Response> => {
-    await latency();
-    if (!hasMockSession()) return unauthenticated();
-    if (failNext && (failNext.route === null || failNext.route === route)) {
-      const { status } = failNext;
-      failNext = null;
-      return error(status, status === 403 ? 'FORBIDDEN' : 'MOCK_FAILURE', 'Simulated failure from the development mock.');
-    }
-    return respond();
-  };
+  const id = (params: Record<string, unknown>) => String(params.id);
 
   return [
     http.post(`${base}/auth/login`, async ({ request }) => {
       await latency();
-      const body = (await request.json().catch(() => null)) as { email?: unknown; password?: unknown } | null;
+      const body = (await jsonBody(request)) as { email?: unknown; password?: unknown } | null;
       const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
       const password = typeof body?.password === 'string' ? body.password : '';
-      if (email === MOCK_FAILING_EMAIL) return error(503, 'MOCK_UNAVAILABLE', 'Simulated server failure.');
+      if (email === MOCK_FAILING_EMAIL) return errorResponse(503, 'MOCK_UNAVAILABLE', 'Simulated server failure.');
       if (email !== MOCK_LOGIN.email || password !== MOCK_LOGIN.password) {
-        return error(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
+        return errorResponse(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
       }
       startMockSession();
       return HttpResponse.json({ user: MOCK_USER });
@@ -66,26 +51,69 @@ export function createHandlers() {
       return new HttpResponse(null, { status: 204 });
     }),
 
+    /* ---- clinics ---- */
     http.get(`${base}/clinics`, ({ request }) =>
       protectedRoute('clinics', () => {
         const url = new URL(request.url);
         const show = url.searchParams.get('show') ?? 'all';
-        if (!isQuickFilter(show)) return error(400, 'INVALID_FILTER', `Unknown "show" filter: ${show}`);
-        const all = allClinicSummaries();
+        if (!isQuickFilter(show)) throw new MockHttpError(400, 'INVALID_FILTER', `Unknown "show" filter: ${show}`);
+        const all = svc.allClinicSummaries();
         const items = queryClinics(all, { q: url.searchParams.get('q') ?? '', show, plan: url.searchParams.get('plan') ?? 'all' });
-        return HttpResponse.json({ items, total: all.length });
+        return { items, total: all.length };
       }),
     ),
+    http.post(`${base}/clinics`, async ({ request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('action', () => svc.onboardClinic(body), 201);
+    }),
+    http.get(`${base}/clinics/:id`, ({ params }) => protectedRoute('clinic', () => svc.getClinicDetail(id(params)))),
+    http.post(`${base}/clinics/:id/renewal`, async ({ params, request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('action', () => svc.renewClinic(id(params), body));
+    }),
+    http.put(`${base}/clinics/:id/plan`, async ({ params, request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('action', () => svc.changePlan(id(params), body));
+    }),
+    http.put(`${base}/clinics/:id/suspension`, async ({ params, request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('action', () => svc.setSuspension(id(params), body));
+    }),
+    http.put(`${base}/clinics/:id/grace`, async ({ params, request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('action', () => svc.saveGrace(id(params), body));
+    }),
+    http.post(`${base}/clinics/:id/top-ups`, async ({ params, request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('action', () => svc.addTopUp(id(params), body), 201);
+    }),
+    http.put(`${base}/clinics/:id/overrides`, async ({ params, request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('action', () => svc.saveAllowances(id(params), body));
+    }),
+    http.post(`${base}/clinics/:id/admin/resend-invite`, ({ params }) => protectedRoute('action', () => svc.resendInvite(id(params)))),
+    http.post(`${base}/clinics/:id/admin/reset-access`, ({ params }) => protectedRoute('action', () => svc.resetAdminAccess(id(params)))),
 
-    http.get(`${base}/clinics/:id`, ({ params }) =>
-      protectedRoute('clinic', () => {
-        const found = allClinicSummaries().find((c) => c.id === params.id);
-        return found ? HttpResponse.json(found) : error(404, 'CLINIC_NOT_FOUND', 'Clinic not found.');
+    /* ---- plans ---- */
+    http.get(`${base}/plans`, () => protectedRoute('plans', () => ({ items: svc.listPlans() }))),
+    http.get(`${base}/plans/:id`, ({ params }) => protectedRoute('plan', () => svc.getPlan(id(params)))),
+    http.post(`${base}/plans`, async ({ request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('action', () => svc.createPlan(body), 201);
+    }),
+    http.put(`${base}/plans/:id`, async ({ params, request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('action', () => svc.updatePlan(id(params), body));
+    }),
+
+    /* ---- audit ---- */
+    http.get(`${base}/audit`, ({ request }) =>
+      protectedRoute('audit', () => {
+        const q = new URL(request.url).searchParams;
+        const page = Math.max(1, Math.trunc(Number(q.get('page'))) || 1);
+        const pageSize = Math.min(100, Math.max(1, Math.trunc(Number(q.get('pageSize'))) || 10));
+        return svc.queryAudit({ clinicId: q.get('clinicId'), platformOnly: q.get('platformOnly') === 'true', page, pageSize });
       }),
-    ),
-
-    http.get(`${base}/plans`, () =>
-      protectedRoute('plans', () => HttpResponse.json({ items: listPlans().map((p) => ({ id: p.id, name: p.name, active: p.active })) })),
     ),
   ];
 }

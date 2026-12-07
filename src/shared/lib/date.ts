@@ -30,6 +30,17 @@ export function addDays(value: string, days: number): string {
   return new Date(toUtcMs(value) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
+/**
+ * Adds calendar months to a date-only value. If the target month is shorter, the last day of that
+ * month is used (31 Jan + 1 month = 28/29 Feb; 31 Aug + 6 months = 28/29 Feb). Never shifts by timezone.
+ */
+export function addMonths(value: string, months: number): string {
+  const p = parseDateOnly(value);
+  if (!p) throw new RangeError(`Invalid date-only value: ${value}`);
+  const lastDay = new Date(Date.UTC(p.y, p.m - 1 + months + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(p.y, p.m - 1 + months, Math.min(p.d, lastDay))).toISOString().slice(0, 10);
+}
+
 /** Today's calendar date in the user's local timezone, as a date-only string. */
 export function localToday(now: Date = new Date()): string {
   const mm = String(now.getMonth() + 1).padStart(2, '0');
@@ -45,12 +56,20 @@ export function formatDate(value: string | null | undefined): string {
   return formatter.format(new Date(toUtcMs(value)));
 }
 
-/** Relative text under the expiry date. Matches the prototype; far-future dates show nothing. */
+/** Relative text under the expiry date, as in the reference: "Today", "12 days left", "7 days ago". */
 export function relativeDaysText(days: number): string {
   if (days === 0) return 'Today';
-  if (days > 0) return days <= 30 ? `In ${days} ${days === 1 ? 'day' : 'days'}` : '';
+  if (days > 0) return `${days} ${days === 1 ? 'day' : 'days'} left`;
   const ago = -days;
   return `${ago} ${ago === 1 ? 'day' : 'days'} ago`;
+}
+
+const dateTimeFormatter = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata' });
+
+/** Audit timestamps are instants (ISO 8601). Shown in India Standard Time so every admin sees the same text. */
+export function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : `${dateTimeFormatter.format(d)} IST`;
 }
 
 const numberFormatter = new Intl.NumberFormat('en-IN');

@@ -1,8 +1,9 @@
 import '@testing-library/jest-dom/vitest';
+import { notifications } from '@mantine/notifications';
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { setMockToday } from '@/mocks/clock';
-import { resetMockData } from '@/mocks/data';
+import { resetMockData } from '@/mocks/db';
 import { failNextRequest } from '@/mocks/handlers';
 import { server } from '@/mocks/server';
 
@@ -27,6 +28,7 @@ Element.prototype.scrollIntoView ??= () => {};
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   cleanup();
+  notifications.clean(); // the toast store is global: do not leak toasts into the next test
   server.resetHandlers();
   sessionStorage.clear();
   setMockToday(null);

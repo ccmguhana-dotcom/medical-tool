@@ -1,7 +1,7 @@
 /** DEVELOPMENT MOCK ONLY. Imported dynamically from main.tsx when VITE_API_MODE=mock on the dev server. */
 import { setupWorker } from 'msw/browser';
 import { getEnv } from '@/app/env';
-import { resetMockData, setMockScenario } from './data';
+import { resetMockData, setMockScenario } from './db';
 import { setMockToday } from './clock';
 import { createHandlers, failNextRequest } from './handlers';
 import { endMockSession } from './session';
@@ -27,12 +27,15 @@ export async function startMockApi(): Promise<void> {
   window.__mockConsole = {
     /** Simulate session expiry: the next protected request (or window refocus) will see 401. */
     expireSession: () => endMockSession(),
-    /** Restore the in-memory mock data to its starting state. */
-    reset: () => resetMockData(),
+    /** Delete the persisted fictional data (localStorage) and restore the sample data. Reload the page afterwards. */
+    resetData: () => {
+      resetMockData();
+      console.warn('[mock] Sample data restored. Reload the page.');
+    },
     /** e.g. __mockConsole.setToday('2027-01-10'); pass null to go back to the real date. */
     setToday: (date: string | null) => setMockToday(date),
     /** e.g. __mockConsole.failNext(500, 'clinics') or failNext(403) */
-    failNext: (status: number | null, route?: 'clinics' | 'clinic' | 'plans') => failNextRequest(status, route ?? null),
+    failNext: (status: number | null, route?: 'clinics' | 'clinic' | 'plans' | 'plan' | 'audit' | 'action') => failNextRequest(status, route ?? null),
     /** __mockConsole.scenario('empty') shows the "No clinics yet" state. */
     scenario: (name: 'default' | 'empty') => setMockScenario(name),
   };

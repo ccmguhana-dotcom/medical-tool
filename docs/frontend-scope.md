@@ -1,17 +1,19 @@
 # Frontend scope
 
-Only the **Platform Console** is built. Doctor, nurse, patient and clinic-app workflows are out of scope. Clinic-admin invite acceptance / password setup is a separate app, not part of this one.
+Only the **Platform Console** is built. Doctor, nurse, patient and clinic-app workflows are out of scope. Clinic-admin invite acceptance / password setup, 2FA/OTP and public registration are not part of this app.
 
-## Done in Phase 1
-- Project foundation: Vite, strict TypeScript, Router, TanStack Query, Mantine theme + reference CSS tokens, error boundary, not-found page, env validation, shared loading/empty/error states.
-- Console layout: brand, Clinics / Plans / Audit log tabs, admin identity, sign out, responsive like the prototype, skip link.
-- **Email + password login only** (no OTP/2FA/recovery codes/registration): validation, show/hide password, loading + duplicate-submit guard, invalid-credential and API-error messages, protected routes, session restore via `GET /auth/session`, logout, session-expiry handling (cache cleared, message shown), redirect back to the requested internal route. No console data is requested until the session check succeeds.
-- **Clinics list**: reference columns, status badges, expiry + relative days, users, WhatsApp usage meter, search (name/city), quick filters, plan filter, clear filters, soonest-expiry order, result count, loading/error/empty/no-match states, filters kept in URL, table-to-card responsive layout.
-- Routes: `/login`, `/clinics`, and protected placeholders `/clinics/new`, `/clinics/:id` (wide modal over the list; works on direct URL/refresh; closing returns to `/clinics` keeping filters), `/plans`, `/plans/new`, `/plans/:id/edit`, `/audit`.
-- Dev mock API (MSW) with the same typed client and hooks as real mode.
+## Done (all in-scope screens work end to end against the dev mock)
+- Foundation: Vite, strict TypeScript, Router, TanStack Query, Mantine theme + reference CSS, error boundary, env validation, shared loading/empty/error states, mock-mode banner.
+- **Login** (email + password): validation, show/hide password, duplicate-submit guard, protected routes, session restore, logout, expiry handling, safe redirect, 401 vs 403.
+- **Clinics list**: reference columns ("Plan and duration", "Expiry and days left", "Total users"), "Status & expiry" grouped filter, "Subscription plan" filter, search, clear filters, count, expiry sort, URL filters, states.
+- **Onboard clinic** (`/clinics/new`): 3 steps with RHF + Zod, per-step validation, values kept, full revalidation on submit, price and calendar-month expiry preview, active plans only, no-plan state with link to create one, duplicate-submit guard, server field errors, unsaved-changes warning, "Clinic created" page with invite-pending and simulated-invite notice, then View clinic.
+- **Clinic details** (`/clinics/:id`, modal over the list; direct URL, refresh, back/forward, close keeps filters): renew/extend, change plan, suspend/reactivate (confirm), grace days + read-only, WhatsApp top-up record, extra doctors/other users and feature overrides (inherit/On/Off), resend invite, reset admin access (confirm), per-clinic activity log. Every action: validation, pending state, cancel, API errors, success toast only after success, query invalidation, server-side audit entry.
+- **Plans**: list, `/plans/new`, `/plans/:id/edit` with all fields; zero vs empty distinguished; retire (never delete); GST unavailable; data export always on; unsaved-changes warning.
+- **Audit log**: When / Who / Clinic / Action, filter by stable clinic id or platform-wide, pagination (10 per page), states.
+- Dev mock API (MSW) with a localStorage-persisted, versioned, fictional dataset and the same typed client and hooks as real mode.
 
-## Not done (later phases)
-Onboard-clinic wizard · clinic action dialogs (renew/extend, change plan, suspend/reactivate, grace settings, WhatsApp top-ups, plan overrides, resend invite, reset admin access) · activity log per clinic · Plans list and editor · Audit log · real backend integration.
+## Provisional rules (see open-decisions.md)
+Read-only OFF keeps an expired clinic in Grace (D1) · editing a plan does not change existing clinics' terms (D5/D13) · renewal does not touch the Trial flag (D8) · plan changes keep expiry, no proration, no payment (D7) · top-ups are manual records (D4).
 
 ## Needs the real Spring Boot backend
-Real authentication (HttpOnly cookie, CSRF, lockout/rate limiting), authoritative status and expiry calculation, persistence, server-side audit records, invite delivery, and the final API contract.
+Real authentication (HttpOnly cookie, CSRF, lockout/rate limiting), authoritative status/expiry/search/sort, persistence, authoritative audit records (actor from the session), invite/reset delivery, the final API contract, and confirmation of the open decisions.

@@ -44,17 +44,21 @@ function buildUrl(path: string, query: RequestOptions['query']): string {
 async function toApiError(response: Response): Promise<ApiError> {
   let code = 'HTTP_ERROR';
   let message = `Request failed (${response.status}).`;
+  const fieldErrors: Record<string, string> = {};
   try {
     const data: unknown = await response.json();
     if (data && typeof data === 'object') {
       const record = data as Record<string, unknown>;
       if (typeof record.code === 'string') code = record.code;
       if (typeof record.message === 'string') message = record.message;
+      if (record.fieldErrors && typeof record.fieldErrors === 'object') {
+        for (const [field, text] of Object.entries(record.fieldErrors)) if (typeof text === 'string') fieldErrors[field] = text;
+      }
     }
   } catch {
     /* body was not JSON; keep the generic message */
   }
-  return new ApiError({ status: response.status, code, message, kind: kindFromStatus(response.status) });
+  return new ApiError({ status: response.status, code, message, kind: kindFromStatus(response.status), fieldErrors });
 }
 
 /**

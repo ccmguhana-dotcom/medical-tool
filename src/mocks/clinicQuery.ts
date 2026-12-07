@@ -14,10 +14,18 @@ function matchesQuick(c: ClinicSummary, show: QuickFilter): boolean {
       return c.daysToExpiry >= 0 && c.daysToExpiry <= 15;
     case 'exp30':
       return c.daysToExpiry >= 0 && c.daysToExpiry <= 30;
+    case 'active':
+      return c.status === 'Active';
+    case 'trial':
+      return c.status === 'Trial';
+    case 'expiring':
+      return c.status === 'Expiring';
     case 'grace':
       return c.status === 'Grace';
     case 'readonly':
       return c.status === 'Read-only';
+    case 'suspended':
+      return c.status === 'Suspended';
     default:
       return true;
   }

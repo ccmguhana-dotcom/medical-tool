@@ -1,6 +1,7 @@
-import { allClinicSummaries } from './data';
+import { allClinicSummaries } from './service';
 import { queryClinics } from './clinicQuery';
 import { setMockToday } from './clock';
+import { resetMockData } from './db';
 
 const names = (items: { name: string }[]) => items.map((i) => i.name);
 
@@ -50,6 +51,8 @@ describe('clinic search, filters and ordering (mock server)', () => {
     it('fixture dates follow the configurable mock clock (statuses stay reproducible)', () => {
       const expiryOfF = () => allClinicSummaries().find((c) => c.name === 'Sample Clinic F')?.expiry;
       expect(expiryOfF()).toBe('2026-12-05');
+      // The sample data is seeded on first use, from the clock at that moment, then persisted.
+      resetMockData();
       setMockToday('2027-01-10');
       expect(expiryOfF()).toBe('2027-01-10');
       expect(names(queryClinics(allClinicSummaries(), { show: 'exp15' }))).toContain('Sample Clinic F');

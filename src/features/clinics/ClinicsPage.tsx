@@ -1,5 +1,5 @@
 import { Link, Outlet, useSearchParams } from 'react-router';
-import { usePlanOptions } from '@/features/plans/queries';
+import { usePlans } from '@/features/plans/queries';
 import { Icon } from '@/shared/ui/Icon';
 import { PageTitle } from '@/shared/ui/PageTitle';
 import { EmptyState, ErrorState, LoadingState } from '@/shared/ui/states';
@@ -14,7 +14,7 @@ export function ClinicsPage() {
   const [params, setParams] = useSearchParams();
   const filters = filtersFromSearch(params);
   const clinics = useClinics(filters);
-  const plans = usePlanOptions();
+  const plans = usePlans();
 
   const setFilters = (next: ClinicFilters) => setParams((current) => filtersToSearch(next, current), { replace: true });
   const clear = () => setFilters(DEFAULT_FILTERS);

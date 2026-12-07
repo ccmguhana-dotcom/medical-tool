@@ -13,12 +13,15 @@ export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly kind: ApiErrorKind;
+  /** Per-field messages from a 400/409/422 answer, keyed by request field path (e.g. "admin.email"). */
+  readonly fieldErrors: Record<string, string>;
 
-  constructor(init: { status: number; code: string; message: string; kind: ApiErrorKind }) {
+  constructor(init: { status: number; code: string; message: string; kind: ApiErrorKind; fieldErrors?: Record<string, string> }) {
     super(init.message);
     this.status = init.status;
     this.code = init.code;
     this.kind = init.kind;
+    this.fieldErrors = init.fieldErrors ?? {};
   }
 }
 

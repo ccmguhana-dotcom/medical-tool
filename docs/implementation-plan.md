@@ -2,11 +2,11 @@
 
 | Phase | Content | State |
 |---|---|---|
-| 1 | Foundation, theme, layout, login, protected routes, Clinics list, placeholders, mock API, tests | **Done** |
-| 2 | Clinic detail modal content + actions: renew/extend (manual new expiry, existing validation), change plan (expiry unchanged, no proration), suspend/reactivate, grace settings, top-up record, overrides, resend invite / reset admin access (confirm dialogs), per-clinic activity log | Planned |
-| 3 | Onboard-clinic 3-step wizard (React Hook Form + per-step Zod) | Planned |
-| 4 | Plans list + editor (durations, prices, features, limits, lifecycle defaults) | Planned |
-| 5 | Audit log (needs server audit record keyed by clinic id and actor id) | Planned |
-| 6 | Integrate real Spring Boot API: confirm contract, switch `VITE_API_MODE=real`, cookie/CSRF, pagination, e2e smoke tests | Blocked on backend |
+| 1 | Foundation, theme, layout, login, protected routes, Clinics list, mock API, tests | **Done** |
+| 2 | Clinic detail + all actions + per-clinic activity log | **Done** (dev mock) |
+| 3 | Onboard-clinic 3-step wizard | **Done** (dev mock) |
+| 4 | Plans list + create/edit | **Done** (dev mock) |
+| 5 | Audit log with filter and pagination | **Done** (dev mock) |
+| 6 | Integrate the real Spring Boot API: confirm contract, switch `VITE_API_MODE=real`, cookie/CSRF, e2e smoke tests (Playwright is not installed in this repo yet) | Blocked on backend |
 
-Rules for every phase: keep the prototype look; mutations use TanStack `useMutation` + invalidate; state-changing calls are POST/PUT/PATCH/DELETE only; no step is marked done without `npm run check`.
+Rules for every change: keep the prototype look; mutations use TanStack `useMutation` + invalidate; state-changing calls are never GET; run `npm run check`.

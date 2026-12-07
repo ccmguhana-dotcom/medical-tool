@@ -26,7 +26,9 @@ Future backend: Spring Boot + PostgreSQL (not in this repo).
 - Status, days-to-expiry, search, filter and sort are **server** logic (mocked in `src/mocks`); the browser only displays them.
 - Subscription dates are date-only strings (`YYYY-MM-DD`); never `new Date("YYYY-MM-DD")` for display or arithmetic. Use `src/shared/lib/date.ts`.
 - Never put passwords/tokens/personal data in URLs, `localStorage` or `VITE_*` variables. No 2FA/OTP in this app.
-- Unfinished screens say "Not implemented yet" and must not contain buttons that pretend to succeed.
+- Every in-scope screen is implemented. Success toasts appear only after a successful response; never fake success. Mutations go through `useClinicAction`/plan hooks and invalidate clinics + audit.
+- Forms: React Hook Form + Zod, string inputs (so `0` differs from empty), server field errors via `applyServerError`, duplicate-submit guard via `useSubmitLock`, unsaved-change guard via `useUnsavedChangesGuard`. Money is integer paise (`src/shared/lib/money.ts`).
+- Mock backend: `src/mocks/service.ts` (logic + audit), `db.ts` (versioned localStorage snapshot, dev only), `planTerms.ts` (provisional plan-edit policy). Reset with `__mockConsole.resetData()`.
 - Do not invent business rules; unresolved ones live in `docs/open-decisions.md`.
 
 ## Docs

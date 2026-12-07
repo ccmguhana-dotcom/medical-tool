@@ -28,10 +28,20 @@ These values exist only in `src/mocks/handlers.ts`. They are not shipped in prod
 ### The mock session is a simulation, not security
 After a mock login a boolean flag is kept in `sessionStorage` so a page refresh stays signed in. It holds no password, token or credential, and anyone can set or clear it from the browser console. Real security is the HttpOnly-cookie session described in [docs/auth-session-contract.md](docs/auth-session-contract.md), which needs the real backend. **Real authentication is not implemented in this repo.**
 
-### Mock helpers (dev console)
-`window.__mockConsole` offers: `expireSession()`, `reset()`, `setToday('YYYY-MM-DD')`, `failNext(status, route?)`, `scenario('empty'|'default')`.
+### Mock helpers and reset (dev console)
+`window.__mockConsole` offers: `expireSession()`, `resetData()`, `setToday('YYYY-MM-DD')`, `failNext(status, route?)` (route: clinics, clinic, plans, plan, audit, action), `scenario('empty'|'default')`.
 
-Mock data lives in memory; a page reload (or `__mockConsole.reset()`) restores it. Fixture expiry dates are offsets from the mock clock, so every status (Trial, Active, Expiring, Grace, Read-only, Suspended) is always present. Set `VITE_MOCK_TODAY=2026-12-05` for reproducible dates.
+**Mock data persists across refreshes.** Clinics, plans and audit entries (all fictional, no passwords/tokens/invite links) are saved as a versioned snapshot in `localStorage` key `clinic-console.mock-db`. Missing, corrupted or other-version data is discarded and the sample data is re-created. To reset: run `__mockConsole.resetData()` then reload, or delete that key in DevTools. This is a development convenience, **not a database**, and it is not part of production builds. Sample expiry dates are offsets from the mock clock at the moment the data is first created, so every status is present; set `VITE_MOCK_TODAY=2026-12-05` for reproducible dates.
+
+A dark "Development mock" bar is always shown in mock mode. **Nothing is ever really sent**: invites, resends, access resets and WhatsApp top-ups are simulated records; no email, WhatsApp message or payment happens.
+
+## What works where
+| | Mock mode (dev server) | Real API mode |
+|---|---|---|
+| Screens | Login, Clinics, Onboard clinic, Clinic details + all actions, Plans (list/new/edit), Audit log | Same screens, same hooks |
+| Data | MSW + localStorage snapshot | Spring Boot (not built yet) |
+| Status/expiry/search/sort/audit | Computed in `src/mocks/service.ts` | Must be computed by the backend |
+| Login | Fictional credentials above | Real HttpOnly-cookie session (see auth contract) |
 
 ## API modes
 | `VITE_API_MODE` | Meaning |
@@ -39,7 +49,15 @@ Mock data lives in memory; a page reload (or `__mockConsole.reset()`) restores i
 | `mock` | MSW intercepts `/api/*` in the browser. Dev server only; a production build refuses to start in this mode. |
 | `real` | Calls `VITE_API_BASE_URL` (default `/api`). No fallback to mock data if it fails. |
 
-Endpoints are **proposed** until a backend contract exists: `POST /auth/login`, `GET /auth/session`, `POST /auth/logout`, `GET /clinics?q=&show=&plan=`, `GET /clinics/{id}`, `GET /plans`.
+No backend is configured in this repo, so `.env.development` uses `mock`.
+
+## Proposed API (not final; see docs/open-decisions.md D12)
+All responses are JSON validated with Zod. Errors: `{ code, message, fieldErrors? }` (400/409 carry `fieldErrors`). 401 = not signed in, 403 = not allowed. State-changing calls send `X-XSRF-TOKEN`.
+`POST /auth/login` · `GET /auth/session` · `POST /auth/logout`
+`GET /clinics?q=&show=&plan=` (server filters/sorts by expiry) · `POST /clinics` · `GET /clinics/{id}`
+`POST /clinics/{id}/renewal` · `PUT /clinics/{id}/plan` · `PUT /clinics/{id}/suspension` · `PUT /clinics/{id}/grace` · `POST /clinics/{id}/top-ups` · `PUT /clinics/{id}/overrides` · `POST /clinics/{id}/admin/resend-invite` · `POST /clinics/{id}/admin/reset-access`
+`GET /plans` · `GET /plans/{id}` · `POST /plans` · `PUT /plans/{id}` (no delete: plans are retired)
+`GET /audit?clinicId=&platformOnly=&page=&pageSize=` (the server writes every audit entry; money is integer paise; subscription dates are `YYYY-MM-DD`)
 
 ## Scripts
 `npm run dev` · `npm run build` · `npm test` · `npm run lint` · `npm run typecheck` · `npm run check` (all of them)
