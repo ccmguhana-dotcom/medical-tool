@@ -36,8 +36,12 @@ function matchesQuick(c: ClinicSummary, show: QuickFilter): boolean {
 function matchesPhone(phone: string, needle: string): boolean {
   const digits = needle.replace(/\D/g, '');
   if (digits.length < 4 || !/^[+\d\s()./-]+$/.test(needle)) return false;
-  const full = phoneKey(needle);
-  return phone.replace(/\D/g, '').includes(digits) || phoneKey(phone).includes(digits) || phoneKey(phone) === full;
+  const key = phoneKey(phone);
+  // Typed with a country code: match from the start of the full number.
+  if (/^(\+|00)/.test(needle)) return key.startsWith(`+${digits.replace(/^00/, '')}`) || key === phoneKey(needle);
+  // Otherwise never match against the "+91" that normalisation adds.
+  const local = key.startsWith('+91') ? [key.slice(3), `0${key.slice(3)}`] : [phone.replace(/\D/g, '')];
+  return local.some((n) => n.includes(digits)) || key === phoneKey(needle);
 }
 
 export function queryClinics(all: ClinicSummary[], query: ClinicQuery): ClinicSummary[] {

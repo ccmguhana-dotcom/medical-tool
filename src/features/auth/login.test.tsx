@@ -102,7 +102,7 @@ describe('login page', () => {
     await fillAndSubmit(MOCK_LOGIN.email, MOCK_LOGIN.password);
     await screen.findByRole('heading', { name: 'Clinics' });
     expect(router.state.location.pathname).toBe('/clinics');
-    expect(router.state.location.search).toBe('?show=grace&q=kumar');
+    expect(router.state.location.search).toBe('?show=grace'); // filters return; search text is never kept in a URL
   });
 
   it('puts no credentials in the URL', async () => {

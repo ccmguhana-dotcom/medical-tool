@@ -22,6 +22,7 @@ import { useUnsavedChangesGuard } from '@/shared/ui/useUnsavedChangesGuard';
 import { CLINIC_PHONE, INDIAN_MOBILE, ONBOARD_STEP_FIELDS, onboardFormSchema, onboardFormToInput, type OnboardFormValues } from './actionSchemas';
 import { CopyClinicId } from './CopyClinicId';
 import { AccountConflict, AlreadyRegistered, NameSuggestions, PossibleDuplicate } from './DuplicateWarnings';
+import { ExistingClinicQuickView } from './ExistingClinicQuickView';
 import { inventoryText } from './pharmacy';
 import { duplicateQuery, useAdminIdentityCheck, useDuplicateCheck, useOnboardClinic } from './queries';
 import { needsReview, type ClinicDetail, type DuplicateMatch } from './schemas';
@@ -78,24 +79,39 @@ export function OnboardClinicPage() {
   const price = plan && values.durationMonths ? priceFor(plan, months) : null;
   const expiry = values.durationMonths && parseDateOnly(values.startDate) ? addMonths(values.startDate, months) : '';
 
+  // Once submitted, stop re-checking: after success the new clinic would match itself.
+  const submitted = onboard.isPending || onboard.isSuccess;
+
   /* ---- duplicate clinic checks ---- */
   const queryClient = useQueryClient();
   const identity = identityOf(values);
   const [debounced] = useDebouncedValue(JSON.stringify(identity), DEBOUNCE_MS);
   const checked = JSON.parse(debounced) as typeof identity;
   const canCheck = checked.name.length >= 2 || CLINIC_PHONE.test(checked.phone);
-  const duplicates = useDuplicateCheck(checked, canCheck && !created);
+  const duplicates = useDuplicateCheck(checked, canCheck && !submitted);
   const matches = canCheck ? (duplicates.data?.matches ?? []) : [];
   const signature = signatureOf(identity);
   const [review, setReview] = useState<{ signature: string; ids: string[] }>({ signature: '', ids: [] });
   const reviewed = review.signature === signature ? review.ids : [];
-  const confirmedDuplicate = signatureOf(checked) === signature ? matches.find((m) => m.confirmed) : undefined;
+  /** False while the shown results belong to values that have since been edited. */
+  const fresh = signatureOf(checked) === signature && !duplicates.isPlaceholderData;
+  const confirmedDuplicate = fresh ? matches.find((m) => m.confirmed) : undefined;
   const nameMatches = identity.name.length >= 2 ? matches.filter((m) => m.nameMatch) : [];
   const phoneMatches = CLINIC_PHONE.test(identity.phone) ? matches.filter((m) => m.samePhone && !m.confirmed) : [];
   const sameName = matches.filter((m) => m.nameMatch === 'name' && !m.samePhone && !m.confirmed);
   const [suggesting, setSuggesting] = useState(false);
   const [checking, setChecking] = useState(false);
-  const openExisting = (id: string) => navigate(`/clinics/${encodeURIComponent(id)}`);
+  // Existing clinics are only ever viewed in a popup here, so the half-filled form is never left.
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const viewOpener = useRef<HTMLElement | null>(null);
+  const viewExisting = (id: string) => {
+    viewOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setViewingId(id);
+  };
+  const closeView = () => {
+    setViewingId(null);
+    setTimeout(() => viewOpener.current?.focus(), 0);
+  };
   const canConfirm = Boolean(identity.name && identity.city && identity.address);
   const confirmDifferent = (list: DuplicateMatch[]) => {
     setReview({ signature, ids: [...new Set([...reviewed, ...list.map((m) => m.id)])] });
@@ -109,7 +125,7 @@ export function OnboardClinicPage() {
     JSON.stringify({ email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '', mobile: INDIAN_MOBILE.test(mobile) ? mobile : '' }),
     DEBOUNCE_MS,
   );
-  const accounts = useAdminIdentityCheck(JSON.parse(adminDebounced) as { email: string; mobile: string }).data?.conflicts ?? [];
+  const accounts = useAdminIdentityCheck(JSON.parse(adminDebounced) as { email: string; mobile: string }, !submitted).data?.conflicts ?? [];
   const emailConflicts = accounts.filter((a) => a.field === 'email');
   const mobileConflicts = accounts.filter((a) => a.field === 'mobile');
 
@@ -121,9 +137,14 @@ export function OnboardClinicPage() {
     if (step === 0) {
       setChecking(true);
       try {
-        const fresh = await queryClient.fetchQuery(duplicateQuery(identityOf(form.getValues())));
-        if (fresh.matches.some((m) => m.confirmed)) return; // the "Clinic Already Registered" box is shown
-        if (fresh.matches.some((m) => needsReview(m) && !reviewed.includes(m.id))) {
+        const asked = identityOf(form.getValues());
+        const result = await queryClient.fetchQuery(duplicateQuery(asked));
+        if (signatureOf(identityOf(form.getValues())) !== signatureOf(asked)) {
+          setFormError('The clinic details changed while they were being checked. Press Continue again.');
+          return;
+        }
+        if (result.matches.some((m) => m.confirmed)) return; // the "Clinic Already Registered" box is shown
+        if (result.matches.some((m) => needsReview(m) && !reviewed.includes(m.id))) {
           setFormError('Compare the existing clinic shown above, then open it or choose "This is a Different Clinic".');
           return;
         }
@@ -153,6 +174,10 @@ export function OnboardClinicPage() {
           setFormError(applyServerError(error, setError, SERVER_FIELDS));
           const firstField = Object.keys((error as { fieldErrors?: Record<string, string> }).fieldErrors ?? {})[0];
           if (firstField) setStep(stepOf(SERVER_FIELDS[firstField] ?? firstField));
+          // The plan may have changed since it was loaded: reload it so the right controls appear.
+          if (isApiError(error) && ['planId', 'durationMonths', 'inventoryAcknowledged'].some((f) => f in error.fieldErrors)) {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.plans.all });
+          }
           if (isApiError(error) && error.code.startsWith('DUPLICATE_')) {
             setStep(0);
             void queryClient.invalidateQueries({ queryKey: queryKeys.clinics.all });
@@ -250,7 +275,8 @@ export function OnboardClinicPage() {
             <div
               className="suggest-wrap"
               onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget)) setSuggesting(false);
+                // Focus moving into the quick view must not close the list it was opened from.
+                if (!viewingId && !e.currentTarget.contains(e.relatedTarget)) setSuggesting(false);
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') setSuggesting(false);
@@ -259,7 +285,7 @@ export function OnboardClinicPage() {
               <Field label="Clinic name" error={errors.name?.message}>
                 {(p) => <input {...p} {...register('name', { onChange: () => setSuggesting(true) })} autoFocus autoComplete="off" />}
               </Field>
-              {suggesting && nameMatches.length > 0 && <NameSuggestions matches={nameMatches} onOpen={openExisting} />}
+              {suggesting && nameMatches.length > 0 && <NameSuggestions matches={nameMatches} onOpen={viewExisting} />}
             </div>
             <Field label="Phone number" error={errors.phone?.message}>
               {(p) => <input {...p} {...register('phone')} type="tel" inputMode="tel" autoComplete="off" />}
@@ -269,9 +295,10 @@ export function OnboardClinicPage() {
                 title="Phone number already registered"
                 matches={phoneMatches}
                 canConfirm={canConfirm}
+                stale={!fresh}
                 confirmed={phoneMatches.every((m) => reviewed.includes(m.id))}
                 onConfirm={() => confirmDifferent(phoneMatches)}
-                onOpen={openExisting}
+                onOpen={viewExisting}
               />
             )}
             <Field label="City" error={errors.city?.message}>
@@ -280,15 +307,16 @@ export function OnboardClinicPage() {
             <Field label="Address" error={errors.address?.message}>
               {(p) => <input {...p} {...register('address')} autoComplete="off" />}
             </Field>
-            {confirmedDuplicate && <AlreadyRegistered match={confirmedDuplicate} onOpen={openExisting} />}
+            {confirmedDuplicate && <AlreadyRegistered match={confirmedDuplicate} onOpen={viewExisting} />}
             {!confirmedDuplicate && sameName.length > 0 && (
               <PossibleDuplicate
                 title="A clinic with this name is already registered"
                 matches={sameName}
                 canConfirm={canConfirm}
+                stale={!fresh}
                 confirmed={sameName.every((m) => reviewed.includes(m.id))}
                 onConfirm={() => confirmDifferent(sameName)}
-                onOpen={openExisting}
+                onOpen={viewExisting}
               />
             )}
             <fieldset className="field">
@@ -513,6 +541,7 @@ export function OnboardClinicPage() {
           )}
         </div>
       </form>
+      {viewingId && <ExistingClinicQuickView id={viewingId} onClose={closeView} />}
       {guard.dialog}
     </main>
   );

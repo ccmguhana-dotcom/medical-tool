@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link, Outlet, useSearchParams } from 'react-router';
 import { usePlans } from '@/features/plans/queries';
 import { Icon } from '@/shared/ui/Icon';
@@ -12,11 +13,21 @@ import { useClinics } from './queries';
 /** /clinics. Also hosts the clinic-detail modal (child route) so the list stays visible behind it. */
 export function ClinicsPage() {
   const [params, setParams] = useSearchParams();
-  const filters = filtersFromSearch(params);
+  // Search text stays in memory (it may be a phone number); the other filters live in the URL.
+  const [q, setQ] = useState('');
+  const filters: ClinicFilters = { ...filtersFromSearch(params), q };
   const clinics = useClinics(filters);
   const plans = usePlans();
 
-  const setFilters = (next: ClinicFilters) => setParams((current) => filtersToSearch(next, current), { replace: true });
+  const setFilters = (next: ClinicFilters) => {
+    setQ(next.q);
+    setParams((current) => filtersToSearch(next, current), { replace: true });
+  };
+  // An old link or bookmark may still carry ?q=: drop it from the address bar without reading it.
+  const hasQueryText = params.has('q');
+  useEffect(() => {
+    if (hasQueryText) setParams((current) => filtersToSearch(filtersFromSearch(current), current), { replace: true });
+  }, [hasQueryText, setParams]);
   const clear = () => setFilters(DEFAULT_FILTERS);
   const active = hasActiveFilters(filters);
 

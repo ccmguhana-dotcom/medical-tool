@@ -61,7 +61,7 @@ No backend is configured in this repo, so `.env.development` uses `mock`.
 All responses are JSON validated with Zod. Clinic responses carry `id` (UUID) and server-allocated `clinicCode`. Errors: `{ code, message, fieldErrors? }` (400/409 carry `fieldErrors`). 401 = not signed in, 403 = not allowed. State-changing calls send `X-XSRF-TOKEN`.
 `POST /auth/login` · `GET /auth/session` · `POST /auth/logout`
 `POST /clinics/duplicate-check` · `POST /clinics/admin-identity-check`
-`GET /clinics?q=&show=&plan=` (`q` matches name, city, phone or Clinic ID; server filters/sorts by expiry) · `POST /clinics` · `GET /clinics/{id}`
+`GET /clinics?show=&plan=` · `POST /clinics/search` `{q, show, plan}` (`q` matches name, city, phone or Clinic ID and is only ever sent in the body; server filters/sorts by expiry) · `POST /clinics` · `GET /clinics/{id}`
 `POST /clinics/{id}/renewal` · `PUT /clinics/{id}/plan` · `PUT /clinics/{id}/suspension` · `PUT /clinics/{id}/grace` · `POST /clinics/{id}/top-ups` · `PUT /clinics/{id}/overrides` · `POST /clinics/{id}/admin/resend-invite` · `POST /clinics/{id}/admin/reset-access`
 `GET /plans` · `GET /plans/{id}` · `POST /plans` · `PUT /plans/{id}` (no delete: plans are retired)
 `GET /audit?clinicId=&platformOnly=&page=&pageSize=` (the server writes every audit entry; money is integer paise; subscription dates are `YYYY-MM-DD`)

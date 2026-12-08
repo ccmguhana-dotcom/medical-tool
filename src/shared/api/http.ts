@@ -9,7 +9,7 @@ export interface RequestOptions {
   method?: Method;
   /** JSON body. Never put passwords, tokens or personal data in `query`. */
   body?: unknown;
-  /** Non-sensitive filters only (search text, enums). Empty values are dropped. */
+  /** Non-sensitive filters only (enums, ids, page numbers); search text goes in a POST body. Empty values are dropped. */
   query?: Record<string, string | number | undefined | null>;
   signal?: AbortSignal;
   /**

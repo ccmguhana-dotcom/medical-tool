@@ -12,10 +12,11 @@ export const compactKey = (value: string): string => clean(value).replace(SEPARA
 export const wordKey = (value: string): string => clean(value).replace(SEPARATORS, ' ').trim();
 
 export function nameMatch(typed: string, existing: string): 'name' | 'similarName' | null {
-  const a = compactKey(typed);
-  const b = compactKey(existing);
+  // A name with no letters or digits is still compared as written.
+  const a = compactKey(typed) || typed.trim();
+  const b = compactKey(existing) || existing.trim();
+  if (a && a === b) return 'name'; // exact match counts at any length
   if (a.length < 2) return null;
-  if (a === b) return 'name';
   if (b.includes(a) || (b.length >= 4 && a.includes(b))) return 'similarName';
   const words = wordKey(existing).split(' ');
   return wordKey(typed).split(' ').every((t) => words.some((w) => w.startsWith(t))) ? 'similarName' : null;

@@ -26,11 +26,11 @@ export const duplicateQuery = (input: DuplicateCheckInput) => ({
 
 export const useDuplicateCheck = (input: DuplicateCheckInput, enabled: boolean) => useQuery({ ...duplicateQuery(input), enabled, placeholderData: keepPreviousData });
 
-export const useAdminIdentityCheck = (input: AdminCheckInput) =>
+export const useAdminIdentityCheck = (input: AdminCheckInput, enabled: boolean) =>
   useQuery({
     queryKey: queryKeys.clinics.adminIdentity(input),
     queryFn: ({ signal }) => api.checkAdminIdentity(input, signal),
-    enabled: input.email !== '' || input.mobile !== '',
+    enabled: enabled && (input.email !== '' || input.mobile !== ''),
   });
 
 /** After a successful change: show the server's answer at once, then refresh every list/detail and the audit logs. */

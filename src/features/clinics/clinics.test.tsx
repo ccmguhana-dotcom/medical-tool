@@ -41,12 +41,12 @@ describe('Clinics list', () => {
     expect(within(row).getByText('95 of 300')).toBeInTheDocument();
   });
 
-  it('searches by clinic name and by city, and keeps the search in the URL', async () => {
+  it('searches by clinic name and by city without putting the search text in the URL', async () => {
     const { router } = await openList();
     const user = userEvent.setup();
     await user.type(screen.getByRole('searchbox', { name: 'Search by clinic name, city, phone or Clinic ID' }), 'salem');
     await waitFor(() => expect(rowNames()).toEqual(['Kumar Clinic', 'Sample Clinic H']), { timeout: 4000 });
-    expect(router.state.location.search).toBe('?q=salem');
+    expect(router.state.location.search).toBe('');
     expect(screen.getByText('Showing 2 of 13 clinics · soonest expiry first')).toBeInTheDocument();
 
     await user.clear(screen.getByRole('searchbox'));
@@ -84,8 +84,34 @@ describe('Clinics list', () => {
     await waitFor(() => expect(rowNames()).toEqual(['Sample Clinic F', 'Sample Clinic B', 'Sample Clinic G']));
   });
 
+  it('searches a phone number through request bodies only, and keeps it while opening and closing a clinic', async () => {
+    const urls: string[] = [];
+    const listener = ({ request }: { request: Request }) => void urls.push(request.url);
+    server.events.on('request:start', listener);
+    const { router } = await openList('/clinics?show=grace');
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('searchbox'), '0424 2000001');
+    await waitFor(() => expect(rowNames()).toEqual(['Kumar Clinic']), { timeout: 4000 });
+    await user.click(screen.getByRole('link', { name: 'Kumar Clinic' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Kumar Clinic' });
+    expect(router.state.location.pathname).toBe(`/clinics/${sid(2)}`); // full details page, as before
+    await user.click(within(dialog).getByRole('button', { name: /^Close/ }));
+    expect(screen.getByRole('searchbox')).toHaveValue('0424 2000001');
+    expect(router.state.location.search).toBe('?show=grace');
+    expect(urls.some((url) => url.endsWith('/clinics/search'))).toBe(true);
+    expect(urls.join(' ')).not.toMatch(/0424|2000001|[?&]q=/);
+    server.events.removeListener('request:start', listener);
+  });
+
+  it('removes search text from an old link without using it', async () => {
+    const { router } = await openList('/clinics?q=04242000001&show=grace');
+    await waitFor(() => expect(router.state.location.search).toBe('?show=grace'));
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+  });
+
   it('shows a no-match state with a working Clear filters button', async () => {
-    await openList('/clinics?q=zzz');
+    await openList();
+    await userEvent.setup().type(screen.getByRole('searchbox'), 'zzz');
     expect(await screen.findByText('No clinics match')).toBeInTheDocument();
     await userEvent.setup().click(screen.getAllByRole('button', { name: 'Clear filters' })[0]!);
     await waitFor(() => expect(rowNames()).toHaveLength(13));

@@ -24,4 +24,4 @@ Do not guess these; Phase 1 does not depend on them.
 | D18 | One person managing several clinics; console access to user accounts | Not supported: an admin email or mobile already in use is rejected for review. Accounts are clinical data the console database user cannot read, so the backend needs a narrow lookup. |
 | D19 | Turning inventory on later (plan upgrade) or changing pharmacy availability | Not automatic. The Clinic Admin switches inventory on in the Clinic App (A-6). The console cannot edit `has_pharmacy` after onboarding. |
 | D20 | Console 2FA | The requirements document (4.13, 7.1) says 2FA is mandatory for console users; the console was built without it on your instruction. Confirm before production. |
-| D21 | Phone search in the URL | The list keeps search text in the URL, so a searched clinic phone number appears there. Move search to POST if that is unacceptable. |
+| D21 | Phone search and URLs | **Decided:** search text is kept in page memory (cleared on refresh) and sent as `POST /clinics/search`; it is never in a URL. The backend must also keep request bodies out of its logs. |

@@ -8,12 +8,17 @@ import type { ClinicFilters } from './filters';
 
 const path = (id: string, tail = '') => `/clinics/${encodeURIComponent(id)}${tail}`;
 
-/** PROPOSED: GET /clinics?q=&show=&plan=  (filter, search and sort by expiry ascending are SERVER logic) */
+/**
+ * PROPOSED: GET /clinics?show=&plan=, and POST /clinics/search {q, show, plan} when there is search text.
+ * The text may be a phone number, so it goes in the body, never in a URL that servers log.
+ * Filter, search and sort by expiry ascending are SERVER logic.
+ */
 export function fetchClinics(filters: ClinicFilters, signal?: AbortSignal) {
-  return request('/clinics', clinicListSchema, {
-    query: { q: filters.q.trim(), show: filters.show === 'all' ? undefined : filters.show, plan: filters.plan === 'all' ? undefined : filters.plan },
-    signal,
-  });
+  const q = filters.q.trim();
+  const chosen = { show: filters.show === 'all' ? undefined : filters.show, plan: filters.plan === 'all' ? undefined : filters.plan };
+  return q
+    ? request('/clinics/search', clinicListSchema, { method: 'POST', body: { q, ...chosen }, signal })
+    : request('/clinics', clinicListSchema, { query: chosen, signal });
 }
 
 /** PROPOSED: GET /clinics/{id} */

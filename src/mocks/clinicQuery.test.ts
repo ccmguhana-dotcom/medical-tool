@@ -26,6 +26,10 @@ describe('clinic search, filters and ordering (mock server)', () => {
     expect(names(queryClinics(all(), { q: 'cln-000001' }))).toEqual(['Sri Clinic']);
     expect(names(queryClinics(all(), { q: '000002' }))).toContain('Kumar Clinic'); // digits can also match a phone number
   });
+  it('does not match digits that only exist because of the added +91', () => {
+    expect(queryClinics(all(), { q: '9142' })).toEqual([]); // every sample number is +91 4242…
+    expect(queryClinics(all(), { q: '+91 424' })).toHaveLength(all().length);
+  });
   it('searches phone numbers however they are formatted', () => {
     for (const q of ['0424 2000001', '04242000001', '+91 424 200 0001', '+91-4242000001']) {
       expect(names(queryClinics(all(), { q }))).toEqual(['Kumar Clinic']);

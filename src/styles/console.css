@@ -122,6 +122,12 @@ th.num, td.num { text-align: right; }
 .modal-close { width: auto; height: auto; min-height: 40px; padding: 6px 4px; background: none; border: 0; color: var(--link); font-weight: 600; font-size: 17px; text-decoration: underline; }
 .modal-close svg { display: none; }
 .modal-body { padding: 8px 24px 24px; }
+.modal-x { width: 40px; height: 40px; min-width: 40px; color: var(--ink); }
+.quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; margin: 8px 0 20px; }
+.quick .wide { grid-column: 1 / -1; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.quick dt { font-size: 13px; color: var(--muted); }
+.quick dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.quick .lead dd { font-size: 22px; }
 .modal-body p { color: var(--muted); }
 .popup > p { margin: 0 0 8px; }
 .clinic-id { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 17px; }
@@ -190,6 +196,8 @@ legend { font-size: 14px; font-weight: 600; padding: 0 0 6px; }
 .suggest ul, .dup ul { list-style: none; margin: 0; padding: 0; }
 .suggest li { padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .suggest li:last-child { border-bottom: 0; }
+.suggest li.pick { cursor: pointer; }
+.suggest li.pick:hover { background: var(--soft); }
 .dup { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; border: 1px solid var(--warn-ink); border-radius: var(--r); background: #fff8e6; }
 .dup ul, .dup li { width: 100%; }
 .dup-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -243,6 +251,7 @@ table.plain tbody tr:hover { background: var(--soft); }
   .who { margin-left: auto; }
 }
 @media (max-width: 520px) {
+  .quick { grid-template-columns: minmax(0, 1fr); }
   tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .search { flex: 1; }
   .search input { width: 100%; }

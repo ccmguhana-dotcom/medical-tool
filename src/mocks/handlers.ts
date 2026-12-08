@@ -22,6 +22,13 @@ export const MOCK_USER = { id: 'u-platform-1', name: 'Platform Admin', email: MO
 
 const jsonBody = async (request: Request) => (await request.json().catch(() => null)) as unknown;
 
+function listClinics(q: string, show: string | null, plan: string | null) {
+  const quick = show ?? 'all';
+  if (!isQuickFilter(quick)) throw new MockHttpError(400, 'INVALID_FILTER', `Unknown "show" filter: ${quick}`);
+  const all = svc.allClinicSummaries();
+  return { items: queryClinics(all, { q, show: quick, plan: plan ?? 'all' }), total: all.length };
+}
+
 export function createHandlers() {
   const base = getEnv().apiBaseUrl;
   const id = (params: Record<string, unknown>) => String(params.id);
@@ -55,13 +62,15 @@ export function createHandlers() {
     http.get(`${base}/clinics`, ({ request }) =>
       protectedRoute('clinics', () => {
         const url = new URL(request.url);
-        const show = url.searchParams.get('show') ?? 'all';
-        if (!isQuickFilter(show)) throw new MockHttpError(400, 'INVALID_FILTER', `Unknown "show" filter: ${show}`);
-        const all = svc.allClinicSummaries();
-        const items = queryClinics(all, { q: url.searchParams.get('q') ?? '', show, plan: url.searchParams.get('plan') ?? 'all' });
-        return { items, total: all.length };
+        return listClinics('', url.searchParams.get('show'), url.searchParams.get('plan'));
       }),
     ),
+    // Search text arrives in the body so a phone number never appears in a request URL.
+    http.post(`${base}/clinics/search`, async ({ request }) => {
+      const body = (await jsonBody(request)) as { q?: unknown; show?: unknown; plan?: unknown } | null;
+      const text = (value: unknown) => (typeof value === 'string' ? value : null);
+      return protectedRoute('clinics', () => listClinics(text(body?.q) ?? '', text(body?.show), text(body?.plan)));
+    }),
     http.post(`${base}/clinics`, async ({ request }) => {
       const body = await jsonBody(request);
       return protectedRoute('action', () => svc.onboardClinic(body), 201);

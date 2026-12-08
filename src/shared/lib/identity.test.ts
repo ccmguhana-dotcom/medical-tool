@@ -25,5 +25,8 @@ describe('identity normalisation', () => {
     expect(nameMatch('clinic kumar', 'Kumar Clinic')).toBe('similarName');
     expect(nameMatch('KMCH', 'Kumar Clinic')).toBeNull();
     expect(nameMatch('k', 'Kumar Clinic')).toBeNull();
+    expect(nameMatch('a', 'A')).toBe('name');
+    expect(nameMatch('***', '***')).toBe('name');
+    expect(nameMatch('', '')).toBeNull();
   });
 });

@@ -16,12 +16,14 @@ interface ExistingClinicProps {
   /** Replaces the default "View Existing Clinic" link. */
   action?: React.ReactNode;
   onOpen?: (id: string) => void;
+  /** The whole result is clickable (autocomplete). The link inside stays the keyboard route. */
+  rowOpens?: boolean;
 }
 
-function ExistingClinic({ match: m, showAddress, action, onOpen }: ExistingClinicProps) {
+function ExistingClinic({ match: m, showAddress, action, onOpen, rowOpens }: ExistingClinicProps) {
   const advice = guidance(m);
   return (
-    <li>
+    <li className={rowOpens ? 'pick' : undefined} onClick={rowOpens ? () => onOpen?.(m.id) : undefined}>
       <div className="dup-head">
         <b>{m.name}</b>
         <StatusBadge status={m.status} />
@@ -32,7 +34,7 @@ function ExistingClinic({ match: m, showAddress, action, onOpen }: ExistingClini
       {showAddress && <small>{m.address}</small>}
       {showAddress && advice && <small>{advice}</small>}
       {action ?? (
-        <button type="button" className="link" aria-label={`View Existing Clinic ${m.clinicCode}`} onClick={() => onOpen?.(m.id)}>
+        <button type="button" className="link" aria-label={`View Existing Clinic ${m.clinicCode}`} onClick={rowOpens ? undefined : () => onOpen?.(m.id)}>
           View Existing Clinic
         </button>
       )}
@@ -40,14 +42,14 @@ function ExistingClinic({ match: m, showAddress, action, onOpen }: ExistingClini
   );
 }
 
-/** Compact dropdown under the clinic name. Choosing a result opens that record; the form is never filled from it. */
+/** Compact dropdown under the clinic name. Choosing a result opens its quick view; the form is never filled from it. */
 export function NameSuggestions({ matches, onOpen }: { matches: DuplicateMatch[]; onOpen: (id: string) => void }) {
   return (
     // preventDefault keeps focus in the name field while clicking, so the list does not close first.
     <div className="suggest" role="group" aria-label="Existing clinics with a similar name" onMouseDown={(e) => e.preventDefault()}>
       <ul>
         {matches.map((m) => (
-          <ExistingClinic key={m.id} match={m} onOpen={onOpen} />
+          <ExistingClinic key={m.id} match={m} onOpen={onOpen} rowOpens />
         ))}
       </ul>
     </div>
@@ -59,12 +61,14 @@ interface ReviewProps {
   matches: DuplicateMatch[];
   /** False until name, city and address are filled in, so there is something to compare. */
   canConfirm: boolean;
+  /** The details were edited and the new check has not returned yet. */
+  stale: boolean;
   confirmed: boolean;
   onConfirm: () => void;
   onOpen: (id: string) => void;
 }
 
-export function PossibleDuplicate({ title, matches, canConfirm, confirmed, onConfirm, onOpen }: ReviewProps) {
+export function PossibleDuplicate({ title, matches, canConfirm, stale, confirmed, onConfirm, onOpen }: ReviewProps) {
   return (
     <div className="dup" role="group" aria-label={title}>
       <b>{title}</b>
@@ -77,7 +81,7 @@ export function PossibleDuplicate({ title, matches, canConfirm, confirmed, onCon
         <small role="status">Marked as a different clinic. This decision is recorded when the clinic is created.</small>
       ) : (
         <>
-          <Button type="button" variant="secondary" className="small" disabled={!canConfirm} onClick={onConfirm}>
+          <Button type="button" variant="secondary" className="small" disabled={!canConfirm || stale} onClick={onConfirm}>
             This is a Different Clinic
           </Button>
           {!canConfirm && <small>Enter the clinic name, city and address first, then compare.</small>}

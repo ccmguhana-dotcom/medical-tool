@@ -52,6 +52,11 @@ describe('duplicate protection (mock server)', () => {
     expect(svc.allClinicSummaries()).toHaveLength(14);
   });
 
+  it('blocks an exact duplicate of a one-letter clinic name', () => {
+    svc.onboardClinic(input({ name: 'A' }));
+    expect(failure(() => svc.onboardClinic(input({ name: 'a' }))).code).toBe('DUPLICATE_CLINIC');
+  });
+
   it('reports and rejects an admin email or mobile that already has an account', () => {
     expect(svc.checkAdminIdentity({ email: 'ADMIN1@example.com', mobile: '9000000002' }).conflicts).toMatchObject([
       { field: 'email', clinicCode: 'CLN-000001' },
