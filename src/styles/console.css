@@ -124,6 +124,7 @@ th.num, td.num { text-align: right; }
 .modal-body { padding: 8px 24px 24px; }
 .modal-body p { color: var(--muted); }
 .popup > p { margin: 0 0 8px; }
+.clinic-id { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 17px; }
 
 /* Native form controls (same look as the reference) */
 :where(input:not([type=checkbox]):not([type=radio]), select, textarea) { min-height: 44px; padding: 8px 12px; border: 1px solid var(--border-input); border-radius: var(--r); background: #fff; min-width: 0; max-width: 100%; }
@@ -182,6 +183,16 @@ legend { font-size: 14px; font-weight: 600; padding: 0 0 6px; }
 .type:focus-within { outline: 3px solid var(--link); outline-offset: 2px; }
 .type small { color: var(--ink); opacity: .8; }
 .done p { margin: 8px 0; }
+
+/* Duplicate checks: inline suggestions and warnings */
+.suggest-wrap { position: relative; }
+.suggest { position: absolute; z-index: 5; left: 0; right: 0; top: 100%; max-height: 280px; overflow-y: auto; background: #fff; border: 1px solid var(--border-input); border-radius: var(--r); box-shadow: 0 8px 24px rgb(0 0 0 / .12); }
+.suggest ul, .dup ul { list-style: none; margin: 0; padding: 0; }
+.suggest li { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.suggest li:last-child { border-bottom: 0; }
+.dup { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; border: 1px solid var(--warn-ink); border-radius: var(--r); background: #fff8e6; }
+.dup ul, .dup li { width: 100%; }
+.dup-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* Plans list */
 .list { margin-top: 16px; }

@@ -17,6 +17,11 @@ export const onboardInputSchema = z.object({
   phone: z.string().trim().regex(CLINIC_PHONE, 'Enter a valid phone number.'),
   city: trimmed('the city', 80),
   address: trimmed('the address', 300),
+  hasPharmacy: z.boolean({ error: 'Choose Yes or No.' }),
+  /** The clinic has a pharmacy, the plan has no inventory module, and that was accepted. */
+  inventoryAcknowledged: z.boolean().default(false),
+  /** Existing clinics the admin confirmed are different from this one. */
+  reviewedDuplicateIds: z.array(z.string()).default([]),
   planId: z.string().min(1, 'Select a plan.'),
   durationMonths: durationSchema,
   startDate: dateOnlySchema.refine((v) => parseDateOnly(v) !== null, 'Choose a valid start date.'),
@@ -27,7 +32,13 @@ export const onboardInputSchema = z.object({
     role: adminRoleSchema,
   }),
 });
-export type OnboardInput = z.infer<typeof onboardInputSchema>;
+export type OnboardInput = z.input<typeof onboardInputSchema>;
+
+/** Sent in a POST body, never in a URL. Fields may be partly typed. */
+export const duplicateCheckInputSchema = z.object({ name: z.string().max(120), phone: z.string().max(40), city: z.string().max(80), address: z.string().max(300) });
+export type DuplicateCheckInput = z.infer<typeof duplicateCheckInputSchema>;
+export const adminCheckInputSchema = z.object({ email: z.string().max(160), mobile: z.string().max(20) });
+export type AdminCheckInput = z.infer<typeof adminCheckInputSchema>;
 
 export const renewInputSchema = z.object({ durationMonths: durationSchema, newExpiry: dateOnlySchema });
 export type RenewInput = z.infer<typeof renewInputSchema>;
@@ -72,6 +83,8 @@ export const onboardFormSchema = z.object({
   phone: z.string().trim().min(1, 'Enter the clinic phone number.').regex(CLINIC_PHONE, 'Enter a valid phone number, for example 0424 2000000.'),
   city: trimmed('the city', 80),
   address: trimmed('the address', 300),
+  pharmacy: z.string().refine((v) => v === 'yes' || v === 'no', 'Choose Yes or No.'),
+  inventoryAck: z.boolean(),
   planId: z.string().min(1, 'Select a plan.'),
   durationMonths: z.string().min(1, 'Choose how long the subscription runs.'),
   startDate: validDate('a start date'),
@@ -86,6 +99,8 @@ export interface OnboardFormValues {
   phone: string;
   city: string;
   address: string;
+  pharmacy: string;
+  inventoryAck: boolean;
   planId: string;
   durationMonths: string;
   startDate: string;
@@ -95,8 +110,8 @@ export interface OnboardFormValues {
   adminRole: string;
 }
 export const ONBOARD_STEP_FIELDS: Array<Array<keyof OnboardFormValues>> = [
-  ['name', 'phone', 'city', 'address'],
-  ['planId', 'durationMonths', 'startDate'],
+  ['name', 'phone', 'city', 'address', 'pharmacy'],
+  ['planId', 'durationMonths', 'startDate', 'inventoryAck'],
   ['adminName', 'adminMobile', 'adminEmail', 'adminRole'],
 ];
 
@@ -107,6 +122,7 @@ export function onboardFormToInput(raw: OnboardFormValues): OnboardInput {
     phone: v.phone.trim(),
     city: v.city.trim(),
     address: v.address.trim(),
+    hasPharmacy: v.pharmacy === 'yes',
     planId: v.planId,
     durationMonths: durationSchema.parse(Number(v.durationMonths)),
     startDate: v.startDate,

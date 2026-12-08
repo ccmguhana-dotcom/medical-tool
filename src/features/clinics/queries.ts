@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/shared/api/queryKeys';
 import * as api from './api';
+import type { AdminCheckInput, DuplicateCheckInput } from './actionSchemas';
 import type { ClinicFilters } from './filters';
 import type { ClinicDetail } from './schemas';
 
@@ -15,6 +16,21 @@ export const useClinic = (id: string) =>
   useQuery({
     queryKey: queryKeys.clinics.detail(id),
     queryFn: ({ signal }) => api.fetchClinic(id, signal),
+  });
+
+export const duplicateQuery = (input: DuplicateCheckInput) => ({
+  queryKey: queryKeys.clinics.duplicates(input),
+  queryFn: ({ signal }: { signal: AbortSignal }) => api.checkDuplicates(input, signal),
+  staleTime: 0,
+});
+
+export const useDuplicateCheck = (input: DuplicateCheckInput, enabled: boolean) => useQuery({ ...duplicateQuery(input), enabled, placeholderData: keepPreviousData });
+
+export const useAdminIdentityCheck = (input: AdminCheckInput) =>
+  useQuery({
+    queryKey: queryKeys.clinics.adminIdentity(input),
+    queryFn: ({ signal }) => api.checkAdminIdentity(input, signal),
+    enabled: input.email !== '' || input.mobile !== '',
   });
 
 /** After a successful change: show the server's answer at once, then refresh every list/detail and the audit logs. */

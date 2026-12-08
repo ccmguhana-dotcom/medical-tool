@@ -1,6 +1,7 @@
 /** DEVELOPMENT MOCK of the server's clinic search/filter/sort. The real backend implements the same contract. */
 import type { ClinicSummary } from '@/features/clinics/schemas';
 import type { QuickFilter } from '@/features/clinics/filters';
+import { phoneKey } from '@/shared/lib/identity';
 
 export interface ClinicQuery {
   q?: string;
@@ -31,12 +32,20 @@ function matchesQuick(c: ClinicSummary, show: QuickFilter): boolean {
   }
 }
 
+/** A query made only of phone characters also matches phone numbers, however they were formatted. */
+function matchesPhone(phone: string, needle: string): boolean {
+  const digits = needle.replace(/\D/g, '');
+  if (digits.length < 4 || !/^[+\d\s()./-]+$/.test(needle)) return false;
+  const full = phoneKey(needle);
+  return phone.replace(/\D/g, '').includes(digits) || phoneKey(phone).includes(digits) || phoneKey(phone) === full;
+}
+
 export function queryClinics(all: ClinicSummary[], query: ClinicQuery): ClinicSummary[] {
   const needle = (query.q ?? '').trim().toLowerCase();
   const show = query.show ?? 'all';
   return all
     .filter((c) => matchesQuick(c, show))
     .filter((c) => !query.plan || query.plan === 'all' || c.planId === query.plan)
-    .filter((c) => !needle || `${c.name} ${c.city}`.toLowerCase().includes(needle))
+    .filter((c) => !needle || [c.name, c.city, c.clinicCode].some((field) => field.toLowerCase().includes(needle)) || matchesPhone(c.phone, needle))
     .sort((a, b) => a.expiry.localeCompare(b.expiry) || a.name.localeCompare(b.name));
 }

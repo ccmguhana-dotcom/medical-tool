@@ -17,7 +17,7 @@ export const latency = () => delay(getEnv().mockLatencyMs);
 
 /**
  * Runs a protected handler: needs a session, honours failNextRequest, and turns MockHttpError into the API error shape.
- * `route` names the endpoint family for failNextRequest: clinics | clinic | plans | plan | audit | action.
+ * `route` names the endpoint family for failNextRequest: clinics | clinic | plans | plan | audit | action | check.
  */
 export async function protectedRoute(route: string, respond: () => unknown | Promise<unknown>, status = 200): Promise<Response> {
   await latency();

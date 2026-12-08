@@ -41,11 +41,11 @@ export function ClinicFilterBar({ value, plans, plansLoading, onChange }: Props)
   return (
     <div className="filters">
       <label className="search">
-        <span className="sr">Search by clinic name or city</span>
+        <span className="sr">Search by clinic name, city, phone or Clinic ID</span>
         <Icon name="search" />
         <input
           type="search"
-          placeholder="Search clinic name or city"
+          placeholder="Search name, city, phone or Clinic ID"
           value={text}
           onChange={(e) => {
             setText(e.target.value);

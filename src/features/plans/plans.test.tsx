@@ -5,6 +5,7 @@ import { server } from '@/mocks/server';
 import * as svc from '@/mocks/service';
 import { renderApp } from '@/test/utils';
 import { API, countRequests, user as makeUser } from '@/test/helpers';
+import { seedClinicId as sid } from '@/mocks/db';
 
 type U = ReturnType<typeof makeUser>;
 const toast = (text: string) => screen.findByText(text, { selector: '.mantine-Notification-description' });
@@ -102,6 +103,7 @@ describe('Create plan', () => {
     await u.type(screen.getByLabelText('Phone number'), '0424 2345678');
     await u.type(screen.getByLabelText('City'), 'Salem');
     await u.type(screen.getByLabelText('Address'), '1 Test Street');
+    await u.click(screen.getByRole('radio', { name: 'No — No In-house Pharmacy' }));
     await u.click(screen.getByRole('button', { name: 'Continue' }));
     expect(within(await screen.findByLabelText('Select plan')).getAllByRole('option').map((o) => o.textContent)).toContain('Gold');
 
@@ -178,7 +180,7 @@ describe('Edit and retire plans', () => {
     expect(within(await screen.findByRole('link', { name: /Basic/ })).getByText('Retired')).toBeInTheDocument();
     expect(svc.queryAudit({ clinicId: null, platformOnly: true, page: 1, pageSize: 10 }).items[0]?.action).toBe('Plan updated: Basic, retired');
 
-    await router.navigate('/clinics/s2'); // Kumar Clinic is on Basic
+    await router.navigate(`/clinics/${sid(2)}`); // Kumar Clinic is on Basic
     const dialog = await screen.findByRole('dialog', { name: 'Kumar Clinic' });
     expect(await within(dialog).findByText('Basic (retired) · 3 months')).toBeInTheDocument();
     await u.click(within(dialog).getByRole('button', { name: 'Change plan' }));
@@ -190,7 +192,7 @@ describe('Edit and retire plans', () => {
   it('the server refuses to onboard onto a retired plan even if the browser asks', () => {
     let fieldErrors: Record<string, string> = {};
     try {
-      svc.onboardClinic({ name: 'X Clinic', phone: '0424 2000000', city: 'Y', address: 'Z', planId: 'starter', durationMonths: 12, startDate: '2026-12-05', admin: { name: 'A', mobile: '9876543210', email: 'x@example.com', role: 'Doctor' } });
+      svc.onboardClinic({ name: 'X Clinic', phone: '0424 2000000', city: 'Y', address: 'Z', hasPharmacy: false, planId: 'starter', durationMonths: 12, startDate: '2026-12-05', admin: { name: 'A', mobile: '9876543210', email: 'x@example.com', role: 'Doctor' } });
     } catch (e) {
       fieldErrors = (e as MockHttpError).fieldErrors;
     }
@@ -205,10 +207,10 @@ describe('Edit and retire plans', () => {
     await u.type(screen.getByLabelText('Included WhatsApp messages'), '999');
     await u.click(screen.getByRole('button', { name: 'Save plan' }));
     await screen.findByRole('link', { name: /Basic/ });
-    expect(svc.getClinicDetail('s2').messagesIncluded).toBe(300); // existing clinic unchanged
-    svc.changePlan('s5', { planId: 'pro', durationMonths: 12 });
-    svc.changePlan('s5', { planId: 'basic', durationMonths: 12 }); // new assignment
-    expect(svc.getClinicDetail('s5').messagesIncluded).toBe(999);
+    expect(svc.getClinicDetail(sid(2)).messagesIncluded).toBe(300); // existing clinic unchanged
+    svc.changePlan(sid(5), { planId: 'pro', durationMonths: 12 });
+    svc.changePlan(sid(5), { planId: 'basic', durationMonths: 12 }); // new assignment
+    expect(svc.getClinicDetail(sid(5)).messagesIncluded).toBe(999);
   });
 
   it('shows not found for an unknown plan', async () => {

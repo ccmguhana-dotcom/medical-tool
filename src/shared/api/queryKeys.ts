@@ -6,6 +6,8 @@ export const queryKeys = {
     all: ['clinics'] as const,
     list: (filters: ClinicFilters) => ['clinics', 'list', filters] as const,
     detail: (id: string) => ['clinics', 'detail', id] as const,
+    duplicates: (input: object) => ['clinics', 'duplicates', input] as const,
+    adminIdentity: (input: object) => ['clinics', 'admin-identity', input] as const,
   },
   plans: {
     all: ['plans'] as const,

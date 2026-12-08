@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/server';
 import { setMockScenario } from '@/mocks/db';
 import { renderApp } from '@/test/utils';
+import { seedClinicId as sid } from '@/mocks/db';
 
 const rowNames = () =>
   screen
@@ -43,7 +44,7 @@ describe('Clinics list', () => {
   it('searches by clinic name and by city, and keeps the search in the URL', async () => {
     const { router } = await openList();
     const user = userEvent.setup();
-    await user.type(screen.getByRole('searchbox', { name: 'Search by clinic name or city' }), 'salem');
+    await user.type(screen.getByRole('searchbox', { name: 'Search by clinic name, city, phone or Clinic ID' }), 'salem');
     await waitFor(() => expect(rowNames()).toEqual(['Kumar Clinic', 'Sample Clinic H']), { timeout: 4000 });
     expect(router.state.location.search).toBe('?q=salem');
     expect(screen.getByText('Showing 2 of 13 clinics · soonest expiry first')).toBeInTheDocument();
@@ -121,7 +122,7 @@ describe('Clinic detail modal route', () => {
     await waitFor(() => expect(rowNames()).toContain('Kumar Clinic'));
     await user.click(screen.getByRole('link', { name: 'Kumar Clinic' }));
     const dialog = await screen.findByRole('dialog', { name: 'Kumar Clinic' });
-    expect(router.state.location.pathname).toBe('/clinics/s2');
+    expect(router.state.location.pathname).toBe(`/clinics/${sid(2)}`);
     expect(router.state.location.search).toBe('?show=grace');
     expect(within(dialog).getByRole('button', { name: 'Renew / extend' })).toBeInTheDocument();
 
@@ -132,7 +133,7 @@ describe('Clinic detail modal route', () => {
   });
 
   it('renders the list behind the modal on a direct visit, and Escape returns to /clinics', async () => {
-    const { router } = renderApp('/clinics/s1', { signedIn: true });
+    const { router } = renderApp(`/clinics/${sid(1)}`, { signedIn: true });
     const dialog = await screen.findByRole('dialog', { name: 'Sri Clinic' });
     expect(within(dialog).getByText('Active')).toBeInTheDocument();
     expect(await screen.findByText(/Showing 13 of 13/)).toBeInTheDocument(); // list is mounted behind

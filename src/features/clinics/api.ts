@@ -1,9 +1,9 @@
 import { request } from '@/shared/api/http';
 import {
   allowancesInputSchema, changePlanInputSchema, graceInputSchema, onboardInputSchema, renewInputSchema, suspensionInputSchema, topUpInputSchema,
-  type AllowancesInput, type ChangePlanInput, type GraceInput, type OnboardInput, type RenewInput, type TopUpInput,
+  type AdminCheckInput, type DuplicateCheckInput, type AllowancesInput, type ChangePlanInput, type GraceInput, type OnboardInput, type RenewInput, type TopUpInput,
 } from './actionSchemas';
-import { clinicDetailSchema, clinicListSchema } from './schemas';
+import { adminCheckSchema, clinicDetailSchema, clinicListSchema, duplicateCheckSchema } from './schemas';
 import type { ClinicFilters } from './filters';
 
 const path = (id: string, tail = '') => `/clinics/${encodeURIComponent(id)}${tail}`;
@@ -18,6 +18,10 @@ export function fetchClinics(filters: ClinicFilters, signal?: AbortSignal) {
 
 /** PROPOSED: GET /clinics/{id} */
 export const fetchClinic = (id: string, signal?: AbortSignal) => request(path(id), clinicDetailSchema, { signal });
+
+/** PROPOSED: POST /clinics/duplicate-check and /clinics/admin-identity-check. Read-only; POST keeps contact details out of URLs. */
+export const checkDuplicates = (input: DuplicateCheckInput, signal?: AbortSignal) => request('/clinics/duplicate-check', duplicateCheckSchema, { method: 'POST', body: input, signal });
+export const checkAdminIdentity = (input: AdminCheckInput, signal?: AbortSignal) => request('/clinics/admin-identity-check', adminCheckSchema, { method: 'POST', body: input, signal });
 
 /*
  * PROPOSED write endpoints. Every one returns the updated clinic, validates on the server (400/409 with `fieldErrors`),

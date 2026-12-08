@@ -18,5 +18,10 @@ Do not guess these; Phase 1 does not depend on them.
 | D12 | Final endpoint names and error format | Proposed only. |
 | D13 | **PROVISIONAL mock policy for plan edits** | Editing a plan keeps the terms existing clinics hold (messages, storage, user limits, features) and applies the edited terms to future assignments (onboarding, change plan). Name/retired status are live. Isolated in `src/mocks/planTerms.ts`; backend must confirm. |
 | D14 | Audit actor, timestamps and retention | Mock writes "Platform Admin" and the mock date + current UTC time. Real backend must record the authenticated user id and server time. |
-| D15 | Duplicate rules (clinic name+city, admin email) | Mock rejects both with 409 field errors; real rules undecided. |
+| D15 | Duplicate clinic rules (**proposed**, from the product revision) | Blocked: same normalised name + phone + address + city. Same phone or same name: allowed after "This is a Different Clinic" (recorded in the audit log). Similar name: shown only. |
 | D16 | Playwright end-to-end tests | Not installed (no dependency added without approval); component/integration tests cover the flows. |
+| D17 | **ID format clash**: the requirements document (3.2) gives `CLN-000123` as an example **Patient** ID; the agreed Clinic ID format is also `CLN-000001`. | Clinic ID built as agreed. Choose a different Patient ID prefix before the Clinic App is built. |
+| D18 | One person managing several clinics; console access to user accounts | Not supported: an admin email or mobile already in use is rejected for review. Accounts are clinical data the console database user cannot read, so the backend needs a narrow lookup. |
+| D19 | Turning inventory on later (plan upgrade) or changing pharmacy availability | Not automatic. The Clinic Admin switches inventory on in the Clinic App (A-6). The console cannot edit `has_pharmacy` after onboarding. |
+| D20 | Console 2FA | The requirements document (4.13, 7.1) says 2FA is mandatory for console users; the console was built without it on your instruction. Confirm before production. |
+| D21 | Phone search in the URL | The list keeps search text in the URL, so a searched clinic phone number appears there. Move search to POST if that is unacceptable. |

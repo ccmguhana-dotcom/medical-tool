@@ -25,7 +25,7 @@ export const QUICK_FILTERS = [{ value: 'all', label: 'All Clinics' }, ...QUICK_F
 export type QuickFilter = (typeof QUICK_FILTERS)[number]['value'];
 
 export interface ClinicFilters {
-  /** Search text for clinic name or city. */
+  /** Search text for clinic name, city, phone number or Clinic ID. */
   q: string;
   /** "Status & expiry" filter. */
   show: QuickFilter;

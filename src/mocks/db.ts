@@ -10,7 +10,7 @@
  * - The mock LOGIN flag is separate (sessionStorage, see session.ts).
  */
 import { z } from 'zod';
-import { adminRoleSchema, dateOnlySchema, INVITE_STATES } from '@/features/clinics/schemas';
+import { adminRoleSchema, clinicCodeSchema, dateOnlySchema, INVITE_STATES } from '@/features/clinics/schemas';
 import { auditEntrySchema, type AuditEntry } from '@/features/audit/schemas';
 import { featureFlagsSchema, planSchema, type Plan } from '@/features/plans/schemas';
 import { addDays, addMonths } from '@/shared/lib/date';
@@ -18,7 +18,11 @@ import { getMockToday } from './clock';
 import { snapshotTerms } from './planTerms';
 
 export const STORAGE_KEY = 'clinic-console.mock-db';
-export const STORAGE_VERSION = 1;
+export const STORAGE_VERSION = 3;
+
+export const formatClinicCode = (n: number): string => `CLN-${String(n).padStart(6, '0')}`;
+/** Fixed, fictional UUIDs for the sample clinics, so links and tests are stable. New clinics get random UUIDs. */
+export const seedClinicId = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 const termsSchema = z.object({
   messages: z.number().int().nonnegative(),
@@ -30,10 +34,16 @@ const termsSchema = z.object({
 
 export const storedClinicSchema = z.object({
   id: z.string(),
+  clinicCode: clinicCodeSchema,
   name: z.string(),
   city: z.string(),
   address: z.string(),
   phone: z.string(),
+  hasPharmacy: z.boolean(),
+  /** The clinic's own on/off setting; the plan (or an override) must also permit the module. */
+  inventoryOn: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
   planId: z.string(),
   terms: termsSchema,
   durationMonths: z.number().int().positive(),
@@ -56,6 +66,8 @@ export type StoredClinic = z.infer<typeof storedClinicSchema>;
 const dbSchema = z.object({
   version: z.literal(STORAGE_VERSION),
   seq: z.number().int().nonnegative(),
+  /** Highest Clinic ID number ever issued. Only goes up, so an ID is never issued twice. */
+  lastClinicNumber: z.number().int().nonnegative(),
   plans: z.array(planSchema),
   clinics: z.array(storedClinicSchema),
   audit: z.array(auditEntrySchema),
@@ -86,26 +98,26 @@ const SEED_PLANS: Plan[] = [
 ];
 
 interface SeedClinic {
-  id: string; name: string; city: string; planId: string; durationMonths: number; expiryOffset: number; users: number; messagesUsed: number;
-  trial?: boolean; suspended?: boolean; readOnlyAfterGrace?: boolean; extraDoctors?: number; extraOtherUsers?: number;
+  name: string; city: string; planId: string; durationMonths: number; expiryOffset: number; users: number; messagesUsed: number;
+  pharmacy?: boolean; trial?: boolean; suspended?: boolean; readOnlyAfterGrace?: boolean; extraDoctors?: number; extraOtherUsers?: number;
   overrides?: StoredClinic['overrides']; topUps?: StoredClinic['topUps'];
 }
 
 /** Expiry dates are offsets from the mock "today" so every status is represented on the day the data is seeded. */
 const SEED_CLINICS: SeedClinic[] = [
-  { id: 's1', name: 'Sri Clinic', city: 'Erode', planId: 'pro', durationMonths: 12, expiryOffset: 97, users: 4, messagesUsed: 820, extraDoctors: 1, overrides: { vitals: false }, topUps: [{ id: 't1', size: 500, amountPaise: 50000, date: '2026-11-20' }] },
-  { id: 's2', name: 'Kumar Clinic', city: 'Salem', planId: 'basic', durationMonths: 3, expiryOffset: -7, users: 2, messagesUsed: 95 },
-  { id: 's3', name: 'Sample Clinic A', city: 'Coimbatore', planId: 'basic', durationMonths: 3, expiryOffset: 77, users: 2, messagesUsed: 18, trial: true },
-  { id: 's4', name: 'Sample Clinic B', city: 'Madurai', planId: 'pro', durationMonths: 6, expiryOffset: 10, users: 7, messagesUsed: 862 },
-  { id: 's5', name: 'Sample Clinic C', city: 'Tiruppur', planId: 'basic', durationMonths: 12, expiryOffset: 25, users: 3, messagesUsed: 140 },
-  { id: 's6', name: 'Sample Clinic D', city: 'Karur', planId: 'starter', durationMonths: 12, expiryOffset: -56, users: 2, messagesUsed: 111 },
-  { id: 's7', name: 'Sample Clinic E', city: 'Namakkal', planId: 'pro', durationMonths: 12, expiryOffset: 197, users: 4, messagesUsed: 302, suspended: true },
-  { id: 's8', name: 'Sample Clinic F', city: 'Trichy', planId: 'pro', durationMonths: 6, expiryOffset: 0, users: 3, messagesUsed: 410 }, // expires today
-  { id: 's9', name: 'Sample Clinic G', city: 'Vellore', planId: 'basic', durationMonths: 3, expiryOffset: 15, users: 2, messagesUsed: 60 }, // exactly 15 days
-  { id: 's10', name: 'Sample Clinic H', city: 'Salem', planId: 'pro', durationMonths: 12, expiryOffset: 30, users: 5, messagesUsed: 150 }, // exactly 30 days
-  { id: 's11', name: 'Sample Clinic I', city: 'Thanjavur', planId: 'basic', durationMonths: 6, expiryOffset: 31, users: 2, messagesUsed: 300 }, // 31 days, quota fully used
-  { id: 's12', name: 'Sample Clinic J', city: 'Erode', planId: 'basic', durationMonths: 3, expiryOffset: -8, users: 2, messagesUsed: 40 }, // one day past grace
-  { id: 's13', name: 'Sample Clinic K', city: 'Dindigul', planId: 'pro', durationMonths: 6, expiryOffset: -20, users: 3, messagesUsed: 90, readOnlyAfterGrace: false }, // PROVISIONAL: stays Grace
+  { name: 'Sri Clinic', city: 'Erode', planId: 'pro', durationMonths: 12, expiryOffset: 97, users: 4, messagesUsed: 820, extraDoctors: 1, overrides: { vitals: false }, topUps: [{ id: 't1', size: 500, amountPaise: 50000, date: '2026-11-20' }] },
+  { name: 'Kumar Clinic', city: 'Salem', planId: 'basic', durationMonths: 3, expiryOffset: -7, users: 2, messagesUsed: 95 },
+  { name: 'Sample Clinic A', city: 'Coimbatore', planId: 'basic', durationMonths: 3, expiryOffset: 77, users: 2, messagesUsed: 18, trial: true, pharmacy: true },
+  { name: 'Sample Clinic B', city: 'Madurai', planId: 'pro', durationMonths: 6, expiryOffset: 10, users: 7, messagesUsed: 862 },
+  { name: 'Sample Clinic C', city: 'Tiruppur', planId: 'basic', durationMonths: 12, expiryOffset: 25, users: 3, messagesUsed: 140 },
+  { name: 'Sample Clinic D', city: 'Karur', planId: 'starter', durationMonths: 12, expiryOffset: -56, users: 2, messagesUsed: 111 },
+  { name: 'Sample Clinic E', city: 'Namakkal', planId: 'pro', durationMonths: 12, expiryOffset: 197, users: 4, messagesUsed: 302, suspended: true },
+  { name: 'Sample Clinic F', city: 'Trichy', planId: 'pro', durationMonths: 6, expiryOffset: 0, users: 3, messagesUsed: 410 }, // expires today
+  { name: 'Sample Clinic G', city: 'Vellore', planId: 'basic', durationMonths: 3, expiryOffset: 15, users: 2, messagesUsed: 60 }, // exactly 15 days
+  { name: 'Sample Clinic H', city: 'Salem', planId: 'pro', durationMonths: 12, expiryOffset: 30, users: 5, messagesUsed: 150 }, // exactly 30 days
+  { name: 'Sample Clinic I', city: 'Thanjavur', planId: 'basic', durationMonths: 6, expiryOffset: 31, users: 2, messagesUsed: 300 }, // 31 days, quota fully used
+  { name: 'Sample Clinic J', city: 'Erode', planId: 'basic', durationMonths: 3, expiryOffset: -8, users: 2, messagesUsed: 40 }, // one day past grace
+  { name: 'Sample Clinic K', city: 'Dindigul', planId: 'pro', durationMonths: 6, expiryOffset: -20, users: 3, messagesUsed: 90, readOnlyAfterGrace: false, pharmacy: false }, // PROVISIONAL: stays Grace
 ];
 
 function buildSeed(): MockDb {
@@ -114,16 +126,19 @@ function buildSeed(): MockDb {
   const clinics = SEED_CLINICS.map((s, i): StoredClinic => {
     const plan = plans.find((p) => p.id === s.planId)!;
     const expiry = addDays(today, s.expiryOffset);
+    const startDate = addMonths(expiry, -s.durationMonths);
+    const hasPharmacy = s.pharmacy ?? plan.features.inventory;
     return {
-      id: s.id, name: s.name, city: s.city, address: `Sample address, ${s.city}`, phone: `0424 20000${String(i).padStart(2, '0')}`,
-      planId: plan.id, terms: snapshotTerms(plan), durationMonths: s.durationMonths, startDate: addMonths(expiry, -s.durationMonths), expiry,
+      id: seedClinicId(i + 1), clinicCode: formatClinicCode(i + 1), name: s.name, city: s.city, address: `Sample address, ${s.city}`, phone: `0424 20000${String(i).padStart(2, '0')}`,
+      planId: plan.id, terms: snapshotTerms(plan), durationMonths: s.durationMonths, startDate, expiry,
+      hasPharmacy, inventoryOn: hasPharmacy && plan.features.inventory, createdAt: `${startDate}T00:00:00Z`, updatedAt: `${startDate}T00:00:00Z`,
       users: s.users, messagesUsed: s.messagesUsed, trial: !!s.trial, suspended: !!s.suspended,
       graceDays: plan.defaultGraceDays, readOnlyAfterGrace: s.readOnlyAfterGrace ?? plan.defaultReadOnlyAfterGrace,
       extraDoctors: s.extraDoctors ?? 0, extraOtherUsers: s.extraOtherUsers ?? 0, overrides: s.overrides ?? {}, topUps: s.topUps ?? [],
       admin: { name: `Sample Admin ${i + 1}`, phone: `90000000${String(i + 1).padStart(2, '0')}`, email: `admin${i + 1}@example.com`, role: i % 3 === 0 ? 'Admin-only' : 'Doctor', inviteState: 'pending' },
     };
   });
-  return { version: STORAGE_VERSION, seq: 100, plans, clinics, audit: [] };
+  return { version: STORAGE_VERSION, seq: 100, lastClinicNumber: clinics.length, plans, clinics, audit: [] };
 }
 
 /* ------------------------------ storage ------------------------------ */
@@ -158,6 +173,13 @@ function load(): MockDb {
 export function getDb(): MockDb {
   db ??= load();
   return db;
+}
+
+// Another tab saved: drop this tab's copy so it cannot overwrite that data or issue the same Clinic ID again.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY || event.key === null) db = null;
+  });
 }
 
 /** Call after every mutation. Failure to persist (quota, blocked storage) never breaks the in-memory mock. */
@@ -195,10 +217,21 @@ export function nextId(prefix: string): string {
   return `${prefix}${d.seq}`;
 }
 
+/**
+ * Simulates the database allocating the next Clinic ID. Call only after every check has passed, in the same
+ * step that stores the clinic, so a failed onboarding never uses up a number.
+ */
+export function allocateClinicCode(): string {
+  const d = getDb();
+  d.lastClinicNumber += 1;
+  return formatClinicCode(d.lastClinicNumber);
+}
+
+/** Server time in the mock: the mock date with the real clock's UTC time. */
+export const mockNow = (): string => `${getMockToday()}T${new Date().toISOString().slice(11, 19)}Z`;
+
 export function addAudit(entry: { clinicId: string | null; clinicName: string | null; action: string }): AuditEntry {
-  const now = new Date();
-  const time = now.toISOString().slice(11, 19);
-  const record: AuditEntry = { id: nextId('a'), at: `${getMockToday()}T${time}Z`, actor: 'Platform Admin', ...entry };
+  const record: AuditEntry = { id: nextId('a'), at: mockNow(), actor: 'Platform Admin', ...entry };
   getDb().audit.unshift(record);
   return record;
 }

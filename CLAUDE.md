@@ -29,7 +29,9 @@ Future backend: Spring Boot + PostgreSQL (not in this repo).
 - Every in-scope screen is implemented. Success toasts appear only after a successful response; never fake success. Mutations go through `useClinicAction`/plan hooks and invalidate clinics + audit.
 - Forms: React Hook Form + Zod, string inputs (so `0` differs from empty), server field errors via `applyServerError`, duplicate-submit guard via `useSubmitLock`, unsaved-change guard via `useUnsavedChangesGuard`. Money is integer paise (`src/shared/lib/money.ts`).
 - Mock backend: `src/mocks/service.ts` (logic + audit), `db.ts` (versioned localStorage snapshot, dev only), `planTerms.ts` (provisional plan-edit policy). Reset with `__mockConsole.resetData()`.
+- Clinics have an internal UUID `id` and a server-allocated, read-only `clinicCode` (`CLN-000001`). Never send, edit or derive it in the browser; never treat it as authorisation. See `docs/multi-tenant-architecture.md`.
+- Duplicate detection and pharmacy/inventory rules are server logic (`src/mocks/duplicates.ts`, `service.ts`); normalisation is `src/shared/lib/identity.ts`. Product requirements: `Clinic_App_Requirements_and_UX_Flow` (PDF, kept outside this repo).
 - Do not invent business rules; unresolved ones live in `docs/open-decisions.md`.
 
 ## Docs
-`docs/frontend-scope.md` · `docs/implementation-plan.md` · `docs/open-decisions.md` · `docs/auth-session-contract.md`
+`docs/frontend-scope.md` · `docs/implementation-plan.md` · `docs/open-decisions.md` · `docs/auth-session-contract.md` · `docs/multi-tenant-architecture.md`

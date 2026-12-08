@@ -4,14 +4,15 @@
  * Audit entries are created here, inside each mutation, exactly like a real server would.
  */
 import type { z } from 'zod';
-import { allowancesInputSchema, changePlanInputSchema, graceInputSchema, onboardInputSchema, renewInputSchema, suspensionInputSchema, topUpInputSchema, type OnboardInput } from '@/features/clinics/actionSchemas';
-import type { ClinicDetail, ClinicSummary } from '@/features/clinics/schemas';
+import { allowancesInputSchema, changePlanInputSchema, graceInputSchema, onboardInputSchema, renewInputSchema, suspensionInputSchema, topUpInputSchema, adminCheckInputSchema, duplicateCheckInputSchema } from '@/features/clinics/actionSchemas';
+import { needsReview, type ClinicDetail, type ClinicSummary } from '@/features/clinics/schemas';
 import { FEATURE_KEYS, planInputSchema, offeredMonths, type FeatureFlags, type Plan, type PlanInput } from '@/features/plans/schemas';
 import { addMonths, daysBetween, formatDate, parseDateOnly } from '@/shared/lib/date';
 import { formatRupees } from '@/shared/lib/money';
 import { getMockToday } from './clock';
-import { addAudit, commit, getDb, getMockScenario, nextId, type StoredClinic } from './db';
-import { conflict, invalid, notFound } from './errors';
+import { addAudit, allocateClinicCode, commit, getDb, getMockScenario, mockNow, nextId, type StoredClinic } from './db';
+import { findAdminConflicts, findDuplicates } from './duplicates';
+import { conflict, invalid, MockHttpError, notFound } from './errors';
 import { snapshotTerms } from './planTerms';
 import { computeStatus, daysToExpiry } from './status';
 
@@ -44,6 +45,7 @@ const clinicStatus = (c: StoredClinic, today: string) =>
   computeStatus({ expiry: c.expiry, suspended: c.suspended, trial: c.trial, graceDays: c.graceDays, readOnlyAfterGrace: c.readOnlyAfterGrace }, today);
 
 function record(c: StoredClinic | null, action: string) {
+  if (c) c.updatedAt = mockNow();
   addAudit({ clinicId: c?.id ?? null, clinicName: c?.name ?? null, action });
   commit();
 }
@@ -53,7 +55,7 @@ function record(c: StoredClinic | null, action: string) {
 export function toSummary(c: StoredClinic, today = getMockToday()): ClinicSummary {
   const plan = findPlan(c.planId);
   return {
-    id: c.id, name: c.name, city: c.city, planId: c.planId, planName: plan?.name ?? 'Unknown plan', durationMonths: c.durationMonths,
+    id: c.id, clinicCode: c.clinicCode, name: c.name, city: c.city, phone: c.phone, planId: c.planId, planName: plan?.name ?? 'Unknown plan', durationMonths: c.durationMonths,
     expiry: c.expiry, daysToExpiry: daysToExpiry(c.expiry, today), status: clinicStatus(c, today),
     users: c.users, messagesUsed: c.messagesUsed, messagesIncluded: c.terms.messages,
   };
@@ -64,7 +66,7 @@ export function toDetail(c: StoredClinic, today = getMockToday()): ClinicDetail 
   const effective = Object.fromEntries(FEATURE_KEYS.map((k) => [k, c.overrides[k] ?? c.terms.features[k]])) as FeatureFlags;
   return {
     ...toSummary(c, today),
-    address: c.address, phone: c.phone, plan: { id: c.planId, name: plan?.name ?? 'Unknown plan', active: plan?.active ?? false },
+    address: c.address, hasPharmacy: c.hasPharmacy, inventoryEnabled: c.inventoryOn && effective.inventory, createdAt: c.createdAt, updatedAt: c.updatedAt, plan: { id: c.planId, name: plan?.name ?? 'Unknown plan', active: plan?.active ?? false },
     startDate: c.startDate, suspended: c.suspended, trial: c.trial, graceDays: c.graceDays, readOnlyAfterGrace: c.readOnlyAfterGrace,
     storageGb: c.terms.storageGb, maxDoctors: c.terms.maxDoctors, maxOtherUsers: c.terms.maxOtherUsers,
     extraDoctors: c.extraDoctors, extraOtherUsers: c.extraOtherUsers, overrides: c.overrides,
@@ -91,20 +93,38 @@ export const getPlan = (id: string): Plan => {
 /* ------------------------------ clinic mutations ------------------------------ */
 
 export function onboardClinic(body: unknown): ClinicDetail {
-  const input: OnboardInput = parseWith(onboardInputSchema, body);
+  const input = parseWith(onboardInputSchema, body);
   const db = getDb();
   const plan = planOrThrow(input.planId);
   if (!plan.active) throw invalid({ planId: 'This plan is retired and cannot be chosen for a new clinic.' });
   if (!offeredMonths(plan).includes(input.durationMonths)) throw invalid({ durationMonths: `${plan.name} does not offer ${input.durationMonths} months.` });
   if (!parseDateOnly(input.startDate)) throw invalid({ startDate: 'Choose a valid start date.' });
-  if (db.clinics.some((c) => c.name.toLowerCase() === input.name.toLowerCase() && c.city.toLowerCase() === input.city.toLowerCase())) {
-    throw conflict({ name: 'A clinic with this name already exists in this city.' }, 'This clinic is already onboarded.');
+  // Checked again at creation time, whatever the browser showed while typing.
+  const matches = findDuplicates(input);
+  const existing = matches.find((m) => m.confirmed);
+  if (existing) throw new MockHttpError(409, 'DUPLICATE_CLINIC', `Clinic Already Registered: ${existing.name} (${existing.clinicCode}).`);
+  const toReview = matches.filter(needsReview);
+  if (toReview.some((m) => !input.reviewedDuplicateIds.includes(m.id))) {
+    throw new MockHttpError(409, 'DUPLICATE_REVIEW_REQUIRED', 'Review the possible duplicate clinics before creating this one.');
   }
-  if (db.clinics.some((c) => c.admin.email.toLowerCase() === input.admin.email.toLowerCase())) {
-    throw conflict({ 'admin.email': 'This email is already used by another clinic admin.' }, 'This admin email is already in use.');
+  const accounts = findAdminConflicts(input.admin);
+  if (accounts.length) {
+    throw conflict(
+      {
+        ...(accounts.some((a) => a.field === 'email') && { 'admin.email': 'This email is already used by another clinic admin.' }),
+        ...(accounts.some((a) => a.field === 'mobile') && { 'admin.mobile': 'This mobile number is already used by another clinic admin.' }),
+      },
+      'These admin details already belong to an account. Review them before continuing.',
+    );
   }
+  const withoutInventory = input.hasPharmacy && !plan.features.inventory;
+  if (withoutInventory && !input.inventoryAcknowledged) {
+    throw invalid({ inventoryAcknowledged: `Confirm that you want to continue without inventory management, or choose another plan.` });
+  }
+  const now = mockNow();
   const clinic: StoredClinic = {
-    id: nextId('c'), name: input.name, city: input.city, address: input.address, phone: input.phone,
+    id: crypto.randomUUID(), clinicCode: allocateClinicCode(), name: input.name, city: input.city, address: input.address, phone: input.phone,
+    hasPharmacy: input.hasPharmacy, inventoryOn: input.hasPharmacy && plan.features.inventory, createdAt: now, updatedAt: now,
     planId: plan.id, terms: snapshotTerms(plan), durationMonths: input.durationMonths,
     startDate: input.startDate, expiry: addMonths(input.startDate, input.durationMonths),
     users: 1, messagesUsed: 0, trial: false, suspended: false,
@@ -113,6 +133,11 @@ export function onboardClinic(body: unknown): ClinicDetail {
     admin: { name: input.admin.name, phone: input.admin.mobile, email: input.admin.email, role: input.admin.role, inviteState: 'pending' },
   };
   db.clinics.push(clinic);
+  for (const m of toReview) {
+    const why = m.samePhone ? 'same phone number' : 'same name';
+    record(clinic, `Duplicate review: registered as a different clinic from ${m.name} (${m.clinicCode}), ${why}`);
+  }
+  if (withoutInventory) record(clinic, 'Accepted: clinic has a pharmacy but the plan has no Inventory & Medicine Billing');
   record(clinic, 'Clinic onboarded and admin invite created (simulated, nothing was sent)');
   return toDetail(clinic);
 }
@@ -199,6 +224,11 @@ export function resetAdminAccess(id: string): ClinicDetail {
   record(c, 'Admin access reset, new invite pending (simulated, nothing was sent)');
   return toDetail(c);
 }
+
+/* ------------------------------ identity checks (read-only) ------------------------------ */
+
+export const checkDuplicates = (body: unknown) => ({ matches: findDuplicates(parseWith(duplicateCheckInputSchema, body)) });
+export const checkAdminIdentity = (body: unknown) => ({ conflicts: findAdminConflicts(parseWith(adminCheckInputSchema, body)) });
 
 /* ------------------------------ plan mutations ------------------------------ */
 

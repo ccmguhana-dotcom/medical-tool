@@ -14,13 +14,14 @@ import { ErrorState, LoadingState } from '@/shared/ui/states';
 import { useActionSubmit } from './useActionSubmit';
 import { ChangePlanDialog, OverridesDialog, RenewDialog, ResendInviteDialog, ResetAccessDialog, SuspendDialog, TopUpDialog } from './ClinicActions';
 import { graceFormSchema, type GraceFormValues } from './actionSchemas';
+import { CopyClinicId } from './CopyClinicId';
 import { useClinic, useSaveGrace } from './queries';
-import type { ClinicDetail } from './schemas';
+import { inventoryText } from './pharmacy';
+import { ADMIN_ROLE_LABELS, type ClinicDetail } from './schemas';
 import { StatusBadge } from './StatusBadge';
 
 type ActionName = 'renew' | 'plan' | 'suspend' | 'topup' | 'override' | 'resend' | 'reset';
 
-const ROLE_LABEL = { Doctor: 'Doctor + Admin', 'Admin-only': 'Admin Only' } as const;
 const INVITE_TEXT = { pending: 'Invite pending (expires in 24 hours)', reset_pending: 'Access reset, new invite pending (expires in 24 hours)' } as const;
 
 /** The wide detail view over the Clinics list (route /clinics/:id), with every console action. */
@@ -52,6 +53,12 @@ export function ClinicDetailModal() {
       {clinic.isError && !notFound && !c && <ErrorState error={clinic.error} title="Could not load this clinic" onRetry={() => void clinic.refetch()} />}
       {c && (
         <div className="popup">
+          <p className="clinic-id">
+            <span>
+              Clinic ID: <b>{c.clinicCode}</b>
+            </span>
+            <CopyClinicId clinicCode={c.clinicCode} label="Copy" />
+          </p>
           <p>
             <StatusBadge status={c.status} />
           </p>
@@ -121,6 +128,14 @@ function PlanAndExpiry({ clinic: c, onAction }: BlockProps) {
         <div>
           <dt>File storage limit</dt>
           <dd>{c.storageGb} GB</dd>
+        </div>
+        <div>
+          <dt>In-house pharmacy</dt>
+          <dd>{c.hasPharmacy ? 'Yes' : 'No'}</dd>
+        </div>
+        <div>
+          <dt>Inventory &amp; medicine billing</dt>
+          <dd>{inventoryText(c)}</dd>
         </div>
       </dl>
       <div className="actions">
@@ -222,7 +237,7 @@ function AdminBlock({ clinic: c, onAction }: BlockProps) {
   return (
     <Block title="Admin access">
       <p>
-        {c.admin.name} · {ROLE_LABEL[c.admin.role]} · {c.admin.phone} · {c.admin.email}
+        {c.admin.name} · {ADMIN_ROLE_LABELS[c.admin.role]} · {c.admin.phone} · {c.admin.email}
       </p>
       <p className="muted">
         {INVITE_TEXT[c.admin.inviteState]}

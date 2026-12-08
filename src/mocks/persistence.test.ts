@@ -1,27 +1,28 @@
-import { STORAGE_KEY, forgetInMemoryDb, getDb, resetMockData } from './db';
+import { STORAGE_KEY, STORAGE_VERSION, forgetInMemoryDb, getDb, resetMockData } from './db';
 import * as svc from './service';
+import { seedClinicId as sid } from '@/mocks/db';
 
 describe('mock fixture persistence (development only)', () => {
   it('keeps changes across a "refresh" (in-memory copy dropped, storage kept)', () => {
-    svc.setSuspension('s1', { suspended: true });
+    svc.setSuspension(sid(1), { suspended: true });
     forgetInMemoryDb();
-    expect(svc.getClinicDetail('s1').suspended).toBe(true);
+    expect(svc.getClinicDetail(sid(1)).suspended).toBe(true);
     expect(getDb().audit[0]?.action).toBe('Clinic suspended');
   });
 
   it('stores a versioned snapshot with no credentials', () => {
-    svc.getClinicDetail('s1');
-    svc.saveGrace('s1', { graceDays: 3, readOnlyAfterGrace: true });
+    svc.getClinicDetail(sid(1));
+    svc.saveGrace(sid(1), { graceDays: 3, readOnlyAfterGrace: true });
     const raw = localStorage.getItem(STORAGE_KEY)!;
-    expect(JSON.parse(raw).version).toBe(1);
+    expect(JSON.parse(raw).version).toBe(STORAGE_VERSION);
     expect(raw).not.toMatch(/password|token|ConsoleDev|secret/i);
   });
 
   it('falls back to the sample data when stored data is corrupted', () => {
-    svc.saveGrace('s1', { graceDays: 3, readOnlyAfterGrace: true });
+    svc.saveGrace(sid(1), { graceDays: 3, readOnlyAfterGrace: true });
     localStorage.setItem(STORAGE_KEY, '{not json');
     forgetInMemoryDb();
-    expect(svc.getClinicDetail('s1').graceDays).toBe(7);
+    expect(svc.getClinicDetail(sid(1)).graceDays).toBe(7);
     expect(getDb().audit).toHaveLength(0);
   });
 
@@ -36,9 +37,9 @@ describe('mock fixture persistence (development only)', () => {
   });
 
   it('can be reset', () => {
-    svc.setSuspension('s1', { suspended: true });
+    svc.setSuspension(sid(1), { suspended: true });
     resetMockData();
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
-    expect(svc.getClinicDetail('s1').suspended).toBe(false);
+    expect(svc.getClinicDetail(sid(1)).suspended).toBe(false);
   });
 });

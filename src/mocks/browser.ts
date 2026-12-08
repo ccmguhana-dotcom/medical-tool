@@ -35,7 +35,7 @@ export async function startMockApi(): Promise<void> {
     /** e.g. __mockConsole.setToday('2027-01-10'); pass null to go back to the real date. */
     setToday: (date: string | null) => setMockToday(date),
     /** e.g. __mockConsole.failNext(500, 'clinics') or failNext(403) */
-    failNext: (status: number | null, route?: 'clinics' | 'clinic' | 'plans' | 'plan' | 'audit' | 'action') => failNextRequest(status, route ?? null),
+    failNext: (status: number | null, route?: 'clinics' | 'clinic' | 'plans' | 'plan' | 'audit' | 'action' | 'check') => failNextRequest(status, route ?? null),
     /** __mockConsole.scenario('empty') shows the "No clinics yet" state. */
     scenario: (name: 'default' | 'empty') => setMockScenario(name),
   };

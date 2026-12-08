@@ -66,6 +66,14 @@ export function createHandlers() {
       const body = await jsonBody(request);
       return protectedRoute('action', () => svc.onboardClinic(body), 201);
     }),
+    http.post(`${base}/clinics/duplicate-check`, async ({ request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('check', () => svc.checkDuplicates(body));
+    }),
+    http.post(`${base}/clinics/admin-identity-check`, async ({ request }) => {
+      const body = await jsonBody(request);
+      return protectedRoute('check', () => svc.checkAdminIdentity(body));
+    }),
     http.get(`${base}/clinics/:id`, ({ params }) => protectedRoute('clinic', () => svc.getClinicDetail(id(params)))),
     http.post(`${base}/clinics/:id/renewal`, async ({ params, request }) => {
       const body = await jsonBody(request);

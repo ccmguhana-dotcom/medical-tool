@@ -21,6 +21,16 @@ describe('clinic search, filters and ordering (mock server)', () => {
   it('searches city', () => {
     expect(names(queryClinics(all(), { q: 'salem' })).sort()).toEqual(['Kumar Clinic', 'Sample Clinic H']);
   });
+  it('searches Clinic ID, in full or in part, case-insensitively', () => {
+    expect(names(queryClinics(all(), { q: 'CLN-000002' }))).toEqual(['Kumar Clinic']);
+    expect(names(queryClinics(all(), { q: 'cln-000001' }))).toEqual(['Sri Clinic']);
+    expect(names(queryClinics(all(), { q: '000002' }))).toContain('Kumar Clinic'); // digits can also match a phone number
+  });
+  it('searches phone numbers however they are formatted', () => {
+    for (const q of ['0424 2000001', '04242000001', '+91 424 200 0001', '+91-4242000001']) {
+      expect(names(queryClinics(all(), { q }))).toEqual(['Kumar Clinic']);
+    }
+  });
   it('trims the search text and ignores blank search', () => {
     expect(queryClinics(all(), { q: '  erode ' })).toHaveLength(2);
     expect(queryClinics(all(), { q: '   ' })).toHaveLength(all().length);

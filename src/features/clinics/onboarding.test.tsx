@@ -14,6 +14,7 @@ async function fillClinic(u: U, over: Partial<Record<'name' | 'phone' | 'city' |
   await u.type(screen.getByLabelText('Phone number'), over.phone ?? '0424 2345678');
   await u.type(screen.getByLabelText('City'), over.city ?? 'Erode');
   await u.type(screen.getByLabelText('Address'), over.address ?? '12 Main Road');
+  await u.click(screen.getByRole('radio', { name: 'No — No In-house Pharmacy' }));
   await u.click(continueBtn());
 }
 async function fillSubscription(u: U, plan = 'Pro', months = '6 Months', start = '2026-08-31') {
@@ -53,11 +54,22 @@ describe('Onboard clinic', () => {
 
     expect(await screen.findByRole('heading', { name: 'Clinic created' })).toBeInTheDocument();
     expect(screen.getByText(/no email or message was actually sent/)).toBeInTheDocument();
-    expect(screen.getByText('pending')).toBeInTheDocument();
+    expect(screen.getByText('Pending')).toBeInTheDocument();
+    expect(screen.getByText('Green Valley Clinic')).toBeInTheDocument();
+    expect(screen.getByText('CLN-000014')).toBeInTheDocument();
+    expect(screen.getByText('12 Main Road, Erode')).toBeInTheDocument();
+    expect(screen.getByText('Pro')).toBeInTheDocument();
+    expect(screen.getByText('6 months')).toBeInTheDocument();
+    expect(screen.getByText('28 Feb 2027')).toBeInTheDocument();
+    expect(screen.getByText(/No in-house pharmacy · Inventory: Disabled/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Copy Clinic ID' }));
+    expect(await screen.findByText('Copied')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe('CLN-000014');
 
     await u.click(screen.getByRole('button', { name: 'View clinic' }));
     const dialog = await screen.findByRole('dialog', { name: 'Green Valley Clinic' });
-    expect(router.state.location.pathname).toMatch(/^\/clinics\/c\d+$/);
+    expect(router.state.location.pathname).toMatch(/^\/clinics\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/); // internal UUID, not the Clinic ID
+    expect(within(dialog).getByText('CLN-000014')).toBeInTheDocument();
     expect(await within(dialog).findByText(/Invite pending/)).toBeInTheDocument();
     expect(within(dialog).getByText('Pro · 6 months')).toBeInTheDocument();
     expect(within(dialog).getByText(/28 Feb 2027/)).toBeInTheDocument();
@@ -69,6 +81,12 @@ describe('Onboard clinic', () => {
     expect(svc.queryAudit({ clinicId: null, platformOnly: false, page: 1, pageSize: 10 }).total).toBe(1);
   });
 
+  it('shows that the Clinic ID is generated automatically and offers no input for it', async () => {
+    renderApp('/clinics/new', { signedIn: true });
+    expect(await screen.findByText('Clinic ID will be generated automatically on creation.')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /Clinic ID/ })).not.toBeInTheDocument();
+  });
+
   it('validates the current step before continuing and keeps typed values when moving back and forth', async () => {
     const u = makeUser();
     renderApp('/clinics/new', { signedIn: true });
@@ -77,6 +95,8 @@ describe('Onboard clinic', () => {
     expect(screen.getByText('Enter the clinic phone number.')).toBeInTheDocument();
     expect(screen.getByText('Enter the city.')).toBeInTheDocument();
     expect(screen.getByText('Enter the address.')).toBeInTheDocument();
+    expect(screen.getByText('Choose Yes or No.')).toBeInTheDocument();
+    for (const radio of screen.getAllByRole('radio')) expect(radio).not.toBeChecked();
     expect(screen.getByLabelText('Clinic name')).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText('Clinic name')).toHaveFocus();
 
@@ -86,6 +106,7 @@ describe('Onboard clinic', () => {
     await u.type(screen.getByLabelText('Phone number'), '04242345678');
     await u.click(continueBtn());
 
+    await field('Select plan');
     await u.click(continueBtn()); // nothing chosen on step 2
     expect(await screen.findByText('Select a plan.')).toBeInTheDocument();
     await fillSubscription(u, 'Basic', '3 Months', '2026-12-05');
@@ -157,11 +178,12 @@ describe('Onboard clinic', () => {
   it('shows API field errors on the right step and a server failure message, without adding a clinic', async () => {
     const u = makeUser();
     renderApp('/clinics/new', { signedIn: true });
-    await fillClinic(u, { name: 'Sri Clinic', city: 'Erode' }); // already exists
+    server.use(http.post(`${API}/clinics`, () => HttpResponse.json({ code: 'CONFLICT', message: 'Please check.', fieldErrors: { name: 'This name was rejected.' } }, { status: 409 }), { once: true }));
+    await fillClinic(u);
     await fillSubscription(u);
     await fillAdmin(u);
     await u.click(screen.getByRole('button', { name: 'Create Clinic & Invite Admin' }));
-    expect(await screen.findByText('A clinic with this name already exists in this city.')).toBeInTheDocument();
+    expect(await screen.findByText('This name was rejected.')).toBeInTheDocument();
     expect(screen.getByLabelText('Clinic name')).toHaveAttribute('aria-invalid', 'true'); // sent back to step 1
     expect(screen.queryByRole('heading', { name: 'Clinic created' })).not.toBeInTheDocument();
 

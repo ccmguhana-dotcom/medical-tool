@@ -5,6 +5,7 @@ import { server } from '@/mocks/server';
 import * as svc from '@/mocks/service';
 import { renderApp } from '@/test/utils';
 import { API, countRequests, dialogNamed, setDate, user as makeUser } from '@/test/helpers';
+import { seedClinicId as sid } from '@/mocks/db';
 
 /** Opens /clinics/<id> and waits for the detail dialog. */
 async function openClinic(id: string, name: string) {
@@ -16,9 +17,21 @@ async function openClinic(id: string, name: string) {
 const toast = (text: string) => screen.findByText(text, { selector: '.mantine-Notification-description' });
 const closeTop = async (u: ReturnType<typeof makeUser>, dialog: HTMLElement) => u.click(within(dialog).getByRole('button', { name: /^Close/ }));
 
+describe('Clinic ID in details', () => {
+  it('shows it read-only and copies it', async () => {
+    const u = makeUser();
+    const { detail } = await openClinic(sid(1), 'Sri Clinic');
+    expect(within(detail).getByText('CLN-000001')).toBeInTheDocument();
+    expect(within(detail).queryByRole('textbox', { name: /Clinic ID/ })).not.toBeInTheDocument();
+    await u.click(within(detail).getByRole('button', { name: 'Copy Clinic ID' }));
+    expect(await within(detail).findByText('Copied')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe('CLN-000001');
+  });
+});
+
 describe('Clinic detail: reference layout', () => {
   it('shows every section with values from the server', async () => {
-    const { detail } = await openClinic('s1', 'Sri Clinic');
+    const { detail } = await openClinic(sid(1), 'Sri Clinic');
     for (const heading of ['Plan and expiry', 'Grace period and read-only', 'WhatsApp messages', 'Plan overrides', 'Admin access', 'Activity log']) {
       expect(within(detail).getByRole('heading', { name: heading })).toBeInTheDocument();
     }
@@ -39,7 +52,7 @@ describe('Clinic detail: reference layout', () => {
 describe('Renew / extend', () => {
   it('uses the manually entered expiry, validates it and updates the detail, the list and the audit log', async () => {
     const u = makeUser();
-    const { detail, router } = await openClinic('s2', 'Kumar Clinic');
+    const { detail, router } = await openClinic(sid(2), 'Kumar Clinic');
     expect(within(detail).getByText('Grace')).toBeInTheDocument();
     const opener = within(detail).getByRole('button', { name: 'Renew / extend' });
     await u.click(opener);
@@ -71,7 +84,7 @@ describe('Renew / extend', () => {
 
   it('rejects a date that is later than the current expiry but not later than today (server rule)', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s6', 'Sample Clinic D'); // expired 10 Oct 2026, today is 5 Dec 2026
+    const { detail } = await openClinic(sid(6), 'Sample Clinic D'); // expired 10 Oct 2026, today is 5 Dec 2026
     await u.click(within(detail).getByRole('button', { name: 'Renew / extend' }));
     const dialog = await dialogNamed('Renew or extend');
     setDate(within(dialog).getByLabelText('New expiry date'), '2026-12-01');
@@ -82,7 +95,7 @@ describe('Renew / extend', () => {
 
   it('only offers durations of the clinic\'s plan', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s6', 'Sample Clinic D'); // retired Starter: 12 months only
+    const { detail } = await openClinic(sid(6), 'Sample Clinic D'); // retired Starter: 12 months only
     await u.click(within(detail).getByRole('button', { name: 'Renew / extend' }));
     const dialog = await dialogNamed('Renew or extend');
     expect(within(within(dialog).getByLabelText('Duration')).getAllByRole('option').map((o) => o.textContent)).toEqual(['12 months']);
@@ -92,7 +105,7 @@ describe('Renew / extend', () => {
 describe('Change plan', () => {
   it('keeps the expiry, offers only active plans and only the plan\'s durations', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s6', 'Sample Clinic D'); // on retired "Starter (2025)"
+    const { detail } = await openClinic(sid(6), 'Sample Clinic D'); // on retired "Starter (2025)"
     expect(within(detail).getByText('Starter (2025) (retired) · 12 months')).toBeInTheDocument();
     await u.click(within(detail).getByRole('button', { name: 'Change plan' }));
     const dialog = await dialogNamed('Change plan');
@@ -117,7 +130,7 @@ describe('Change plan', () => {
 describe('Suspend / reactivate', () => {
   it('asks for confirmation, can be cancelled, then suspends and reactivates', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s1', 'Sri Clinic');
+    const { detail } = await openClinic(sid(1), 'Sri Clinic');
     await u.click(within(detail).getByRole('button', { name: 'Suspend' }));
     let dialog = await dialogNamed('Suspend clinic?');
     expect(within(dialog).getByText(/will be marked Suspended/)).toBeInTheDocument();
@@ -140,7 +153,7 @@ describe('Suspend / reactivate', () => {
 
   it('Escape closes only the confirmation dialog, not the clinic details', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s1', 'Sri Clinic');
+    const { detail } = await openClinic(sid(1), 'Sri Clinic');
     await u.click(within(detail).getByRole('button', { name: 'Suspend' }));
     await dialogNamed('Suspend clinic?');
     await u.keyboard('{Escape}');
@@ -152,7 +165,7 @@ describe('Suspend / reactivate', () => {
     const u = makeUser();
     const counter = countRequests('PUT', '/suspension');
     server.use(http.put(`${API}/clinics/:id/suspension`, async () => { await new Promise((r) => setTimeout(r, 80)); return HttpResponse.json({ code: 'MOCK_FAILURE', message: 'Simulated failure.' }, { status: 500 }); }));
-    const { detail } = await openClinic('s1', 'Sri Clinic');
+    const { detail } = await openClinic(sid(1), 'Sri Clinic');
     await u.click(within(detail).getByRole('button', { name: 'Suspend' }));
     const dialog = await dialogNamed('Suspend clinic?');
     await u.dblClick(within(dialog).getByRole('button', { name: 'Suspend' }));
@@ -167,7 +180,7 @@ describe('Suspend / reactivate', () => {
 describe('Grace settings', () => {
   it('validates, saves, and changes the status the server computes', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s12', 'Sample Clinic J'); // 8 days past expiry, grace 7 -> Read-only
+    const { detail } = await openClinic(sid(12), 'Sample Clinic J'); // 8 days past expiry, grace 7 -> Read-only
     expect(within(detail).getByText('Read-only', { selector: '.status' })).toBeInTheDocument();
     const days = within(detail).getByLabelText('Grace period (days)');
     await u.clear(days);
@@ -195,7 +208,7 @@ describe('Grace settings', () => {
 describe('WhatsApp top-up', () => {
   it('validates integers and money, then records a manual top-up (no payment)', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s2', 'Kumar Clinic');
+    const { detail } = await openClinic(sid(2), 'Kumar Clinic');
     await u.click(within(detail).getByRole('button', { name: 'Add top-up pack' }));
     const dialog = await dialogNamed('Add WhatsApp top-up pack');
     expect(within(dialog).getByText(/no payment is taken/i)).toBeInTheDocument();
@@ -222,7 +235,7 @@ describe('WhatsApp top-up', () => {
 describe('Plan overrides', () => {
   it('edits allowances and feature overrides; "inherit" follows the plan', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s1', 'Sri Clinic'); // Pro plan, vitals overridden Off, 1 extra doctor
+    const { detail } = await openClinic(sid(1), 'Sri Clinic'); // Pro plan, vitals overridden Off, 1 extra doctor
     await u.click(within(detail).getByRole('button', { name: 'Edit overrides' }));
     const dialog = await dialogNamed('Plan overrides');
     expect(within(dialog).getByLabelText('Vitals')).toHaveValue('disabled');
@@ -243,14 +256,14 @@ describe('Plan overrides', () => {
     expect(await within(detail).findByText(/Extra doctors: 2/)).toBeInTheDocument();
     expect(within(detail).getByText('Inventory & medicine billing: Off')).toBeInTheDocument();
     expect(within(detail).queryByText(/Vitals/)).not.toBeInTheDocument(); // back to inherit
-    expect(svc.getClinicDetail('s1').effectiveFeatures).toEqual({ inventory: false, vitals: true, results: true, followup: true });
+    expect(svc.getClinicDetail(sid(1)).effectiveFeatures).toEqual({ inventory: false, vitals: true, results: true, followup: true });
   });
 });
 
 describe('Admin invite and access reset (simulated)', () => {
   it('resend invite says nothing real was sent', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s1', 'Sri Clinic');
+    const { detail } = await openClinic(sid(1), 'Sri Clinic');
     await u.click(within(detail).getByRole('button', { name: 'Resend invite' }));
     const dialog = await dialogNamed('Resend admin invite?');
     expect(within(dialog).getByText(/In the development mock nothing is actually sent/)).toBeInTheDocument();
@@ -261,12 +274,12 @@ describe('Admin invite and access reset (simulated)', () => {
 
   it('reset admin access needs an explicit confirmation', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s1', 'Sri Clinic');
+    const { detail } = await openClinic(sid(1), 'Sri Clinic');
     await u.click(within(detail).getByRole('button', { name: 'Reset admin access' }));
     const dialog = await dialogNamed('Reset admin access?');
     expect(within(dialog).getByText(/locked out/)).toBeInTheDocument();
     await u.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(svc.getClinicDetail('s1').admin.inviteState).toBe('pending'); // nothing happened
+    expect(svc.getClinicDetail(sid(1)).admin.inviteState).toBe('pending'); // nothing happened
     await u.click(within(detail).getByRole('button', { name: 'Reset admin access' }));
     await u.click(within(await dialogNamed('Reset admin access?')).getByRole('button', { name: 'Reset access' }));
     expect(await toast('Admin access reset')).toBeInTheDocument();
@@ -277,7 +290,7 @@ describe('Admin invite and access reset (simulated)', () => {
 describe('Failed actions', () => {
   it('shows the API error in the dialog, keeps it open and shows no success message', async () => {
     const u = makeUser();
-    const { detail } = await openClinic('s1', 'Sri Clinic');
+    const { detail } = await openClinic(sid(1), 'Sri Clinic');
     await u.click(within(detail).getByRole('button', { name: 'Edit overrides' }));
     const dialog = await dialogNamed('Plan overrides');
     failNextRequest(500, 'action');
@@ -290,7 +303,7 @@ describe('Failed actions', () => {
 
   it('a lost session (401) sends you to sign in instead of faking success', async () => {
     const u = makeUser();
-    const { detail, router } = await openClinic('s1', 'Sri Clinic');
+    const { detail, router } = await openClinic(sid(1), 'Sri Clinic');
     await u.click(within(detail).getByRole('button', { name: 'Resend invite' }));
     const dialog = await dialogNamed('Resend admin invite?');
     sessionStorage.clear(); // session ends

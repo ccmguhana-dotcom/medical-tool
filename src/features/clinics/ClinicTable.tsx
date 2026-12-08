@@ -36,6 +36,7 @@ export function ClinicTable({ clinics }: { clinics: ClinicSummary[] }) {
                 <Link className="name" to={detailPath(c.id)} onClick={(e) => e.stopPropagation()}>
                   {c.name}
                 </Link>
+                <small>{c.clinicCode}</small>
                 <small>{c.city}</small>
               </td>
               <td data-label="Plan">

@@ -12,6 +12,10 @@ Only the **Platform Console** is built. Doctor, nurse, patient and clinic-app wo
 - **Audit log**: When / Who / Clinic / Action, filter by stable clinic id or platform-wide, pagination (10 per page), states.
 - Dev mock API (MSW) with a localStorage-persisted, versioned, fictional dataset and the same typed client and hooks as real mode.
 
+- **Clinic ID**: permanent `CLN-000001`-style ID (simulated allocation) on the list, search, details (copy) and onboarding confirmation (copy). See multi-tenant-architecture.md.
+
+- **Duplicate prevention and pharmacy** (simulated server rules): existing-clinic suggestions, shared-phone and same-name review, confirmed-duplicate block, admin account conflicts, in-house pharmacy answer, plan compatibility acknowledgement.
+
 ## Provisional rules (see open-decisions.md)
 Read-only OFF keeps an expired clinic in Grace (D1) · editing a plan does not change existing clinics' terms (D5/D13) · renewal does not touch the Trial flag (D8) · plan changes keep expiry, no proration, no payment (D7) · top-ups are manual records (D4).
 

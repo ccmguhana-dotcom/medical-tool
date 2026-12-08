@@ -35,6 +35,12 @@ After a mock login a boolean flag is kept in `sessionStorage` so a page refresh 
 
 A dark "Development mock" bar is always shown in mock mode. **Nothing is ever really sent**: invites, resends, access resets and WhatsApp top-ups are simulated records; no email, WhatsApp message or payment happens.
 
+## Clinic ID
+Each clinic has an internal UUID (`id`, used in URLs and as `clinic_id`) and a permanent Clinic ID (`clinicCode`, `CLN-000001`) allocated on successful onboarding and shown read-only. **Here it is simulated** by the mock; production allocation, transactions and tenant isolation are backend work described in [docs/multi-tenant-architecture.md](docs/multi-tenant-architecture.md). Mock data saved before Clinic IDs existed is discarded and re-seeded.
+
+## Onboarding: duplicate checks and pharmacy
+Step 1 searches existing clinics by name, warns on a shared phone number, blocks a confirmed duplicate (name + phone + address) and asks whether the clinic has an in-house pharmacy. Inventory starts enabled only when it does and the plan includes it. Step 3 warns when the admin email or mobile already has an account. **All of this is simulated** by `src/mocks`; the backend must enforce it. Hiding inventory screens belongs to the Clinic App, which is not in this repo. Mock data saved before this change is discarded and re-seeded.
+
 ## What works where
 | | Mock mode (dev server) | Real API mode |
 |---|---|---|
@@ -52,9 +58,10 @@ A dark "Development mock" bar is always shown in mock mode. **Nothing is ever re
 No backend is configured in this repo, so `.env.development` uses `mock`.
 
 ## Proposed API (not final; see docs/open-decisions.md D12)
-All responses are JSON validated with Zod. Errors: `{ code, message, fieldErrors? }` (400/409 carry `fieldErrors`). 401 = not signed in, 403 = not allowed. State-changing calls send `X-XSRF-TOKEN`.
+All responses are JSON validated with Zod. Clinic responses carry `id` (UUID) and server-allocated `clinicCode`. Errors: `{ code, message, fieldErrors? }` (400/409 carry `fieldErrors`). 401 = not signed in, 403 = not allowed. State-changing calls send `X-XSRF-TOKEN`.
 `POST /auth/login` · `GET /auth/session` · `POST /auth/logout`
-`GET /clinics?q=&show=&plan=` (server filters/sorts by expiry) · `POST /clinics` · `GET /clinics/{id}`
+`POST /clinics/duplicate-check` · `POST /clinics/admin-identity-check`
+`GET /clinics?q=&show=&plan=` (`q` matches name, city, phone or Clinic ID; server filters/sorts by expiry) · `POST /clinics` · `GET /clinics/{id}`
 `POST /clinics/{id}/renewal` · `PUT /clinics/{id}/plan` · `PUT /clinics/{id}/suspension` · `PUT /clinics/{id}/grace` · `POST /clinics/{id}/top-ups` · `PUT /clinics/{id}/overrides` · `POST /clinics/{id}/admin/resend-invite` · `POST /clinics/{id}/admin/reset-access`
 `GET /plans` · `GET /plans/{id}` · `POST /plans` · `PUT /plans/{id}` (no delete: plans are retired)
 `GET /audit?clinicId=&platformOnly=&page=&pageSize=` (the server writes every audit entry; money is integer paise; subscription dates are `YYYY-MM-DD`)

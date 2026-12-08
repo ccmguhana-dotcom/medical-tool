@@ -1,4 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useDebouncedValue } from '@mantine/hooks';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useSubmitLock } from '@/shared/lib/useSubmitLock';
 import { useForm, useWatch, type FieldPath } from 'react-hook-form';
@@ -6,16 +8,23 @@ import { Link, useNavigate } from 'react-router';
 import { getEnv } from '@/app/env';
 import { offeredMonths, priceFor, type Duration } from '@/features/plans/schemas';
 import { usePlans } from '@/features/plans/queries';
+import { describeError, isApiError } from '@/shared/api/errors';
+import { queryKeys } from '@/shared/api/queryKeys';
 import { addMonths, formatDate, localToday, parseDateOnly } from '@/shared/lib/date';
+import { compactKey, phoneKey, wordKey } from '@/shared/lib/identity';
 import { formatRupees } from '@/shared/lib/money';
 import { Button } from '@/shared/ui/Button';
-import { Field, FormError } from '@/shared/ui/form';
+import { CheckField, Field, FormError } from '@/shared/ui/form';
 import { applyServerError } from '@/shared/ui/serverErrors';
 import { PageTitle } from '@/shared/ui/PageTitle';
 import { ErrorState, LoadingState } from '@/shared/ui/states';
 import { useUnsavedChangesGuard } from '@/shared/ui/useUnsavedChangesGuard';
-import { ONBOARD_STEP_FIELDS, onboardFormSchema, onboardFormToInput, type OnboardFormValues } from './actionSchemas';
-import { useOnboardClinic } from './queries';
+import { CLINIC_PHONE, INDIAN_MOBILE, ONBOARD_STEP_FIELDS, onboardFormSchema, onboardFormToInput, type OnboardFormValues } from './actionSchemas';
+import { CopyClinicId } from './CopyClinicId';
+import { AccountConflict, AlreadyRegistered, NameSuggestions, PossibleDuplicate } from './DuplicateWarnings';
+import { inventoryText } from './pharmacy';
+import { duplicateQuery, useAdminIdentityCheck, useDuplicateCheck, useOnboardClinic } from './queries';
+import { needsReview, type ClinicDetail, type DuplicateMatch } from './schemas';
 
 const STEPS = ['Clinic details', 'Subscription', 'Admin account'] as const;
 const ADMIN_TYPES = [
@@ -23,8 +32,18 @@ const ADMIN_TYPES = [
   { value: 'Admin-only', label: 'Admin Only', text: 'Can manage the clinic without performing doctor-only clinical actions.' },
 ] as const;
 
+const PHARMACY_OPTIONS = [
+  { value: 'yes', label: 'Yes — In-house Pharmacy' },
+  { value: 'no', label: 'No — No In-house Pharmacy' },
+] as const;
+const DEBOUNCE_MS = 300;
+
+const identityOf = (v: Pick<OnboardFormValues, 'name' | 'phone' | 'city' | 'address'>) => ({ name: v.name.trim(), phone: v.phone.trim(), city: v.city.trim(), address: v.address.trim() });
+/** A "different clinic" decision holds only while the identity it was made for is unchanged. */
+const signatureOf = (v: ReturnType<typeof identityOf>) => [compactKey(v.name), phoneKey(v.phone), compactKey(v.city), wordKey(v.address)].join('|');
+
 const SERVER_FIELDS: Record<string, FieldPath<OnboardFormValues>> = {
-  name: 'name', phone: 'phone', city: 'city', address: 'address', planId: 'planId', durationMonths: 'durationMonths', startDate: 'startDate',
+  name: 'name', phone: 'phone', city: 'city', address: 'address', hasPharmacy: 'pharmacy', inventoryAcknowledged: 'inventoryAck', planId: 'planId', durationMonths: 'durationMonths', startDate: 'startDate',
   'admin.name': 'adminName', 'admin.mobile': 'adminMobile', 'admin.email': 'adminEmail', 'admin.role': 'adminRole',
 };
 const stepOf = (field: string): number => Math.max(0, ONBOARD_STEP_FIELDS.findIndex((fields) => (fields as string[]).includes(field)));
@@ -34,7 +53,7 @@ export function OnboardClinicPage() {
   const plans = usePlans();
   const onboard = useOnboardClinic();
   const [step, setStep] = useState(0);
-  const [created, setCreated] = useState<{ id: string; name: string } | null>(null);
+  const [created, setCreated] = useState<ClinicDetail | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const once = useSubmitLock();
   const doneHeading = useRef<HTMLHeadingElement>(null);
@@ -42,7 +61,7 @@ export function OnboardClinicPage() {
   const form = useForm<OnboardFormValues>({
     resolver: zodResolver(onboardFormSchema),
     mode: 'onSubmit',
-    defaultValues: { name: '', phone: '', city: '', address: '', planId: '', durationMonths: '', startDate: localToday(), adminName: '', adminMobile: '', adminEmail: '', adminRole: '' },
+    defaultValues: { name: '', phone: '', city: '', address: '', pharmacy: '', inventoryAck: false, planId: '', durationMonths: '', startDate: localToday(), adminName: '', adminMobile: '', adminEmail: '', adminRole: '' },
   });
   const { register, control, setValue, trigger, clearErrors, handleSubmit, setError, formState } = form;
   const { errors } = formState;
@@ -59,9 +78,67 @@ export function OnboardClinicPage() {
   const price = plan && values.durationMonths ? priceFor(plan, months) : null;
   const expiry = values.durationMonths && parseDateOnly(values.startDate) ? addMonths(values.startDate, months) : '';
 
+  /* ---- duplicate clinic checks ---- */
+  const queryClient = useQueryClient();
+  const identity = identityOf(values);
+  const [debounced] = useDebouncedValue(JSON.stringify(identity), DEBOUNCE_MS);
+  const checked = JSON.parse(debounced) as typeof identity;
+  const canCheck = checked.name.length >= 2 || CLINIC_PHONE.test(checked.phone);
+  const duplicates = useDuplicateCheck(checked, canCheck && !created);
+  const matches = canCheck ? (duplicates.data?.matches ?? []) : [];
+  const signature = signatureOf(identity);
+  const [review, setReview] = useState<{ signature: string; ids: string[] }>({ signature: '', ids: [] });
+  const reviewed = review.signature === signature ? review.ids : [];
+  const confirmedDuplicate = signatureOf(checked) === signature ? matches.find((m) => m.confirmed) : undefined;
+  const nameMatches = identity.name.length >= 2 ? matches.filter((m) => m.nameMatch) : [];
+  const phoneMatches = CLINIC_PHONE.test(identity.phone) ? matches.filter((m) => m.samePhone && !m.confirmed) : [];
+  const sameName = matches.filter((m) => m.nameMatch === 'name' && !m.samePhone && !m.confirmed);
+  const [suggesting, setSuggesting] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const openExisting = (id: string) => navigate(`/clinics/${encodeURIComponent(id)}`);
+  const canConfirm = Boolean(identity.name && identity.city && identity.address);
+  const confirmDifferent = (list: DuplicateMatch[]) => {
+    setReview({ signature, ids: [...new Set([...reviewed, ...list.map((m) => m.id)])] });
+    setFormError(null);
+  };
+
+  /* ---- admin account check ---- */
+  const email = values.adminEmail.trim();
+  const mobile = values.adminMobile.trim();
+  const [adminDebounced] = useDebouncedValue(
+    JSON.stringify({ email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '', mobile: INDIAN_MOBILE.test(mobile) ? mobile : '' }),
+    DEBOUNCE_MS,
+  );
+  const accounts = useAdminIdentityCheck(JSON.parse(adminDebounced) as { email: string; mobile: string }).data?.conflicts ?? [];
+  const emailConflicts = accounts.filter((a) => a.field === 'email');
+  const mobileConflicts = accounts.filter((a) => a.field === 'mobile');
+
+  const incompatible = values.pharmacy === 'yes' && plan !== undefined && !plan.features.inventory;
+
   const goNext = async () => {
-    const ok = await trigger(ONBOARD_STEP_FIELDS[step], { shouldFocus: true });
-    if (ok) setStep((s) => Math.min(2, s + 1));
+    setFormError(null);
+    if (!(await trigger(ONBOARD_STEP_FIELDS[step], { shouldFocus: true }))) return;
+    if (step === 0) {
+      setChecking(true);
+      try {
+        const fresh = await queryClient.fetchQuery(duplicateQuery(identityOf(form.getValues())));
+        if (fresh.matches.some((m) => m.confirmed)) return; // the "Clinic Already Registered" box is shown
+        if (fresh.matches.some((m) => needsReview(m) && !reviewed.includes(m.id))) {
+          setFormError('Compare the existing clinic shown above, then open it or choose "This is a Different Clinic".');
+          return;
+        }
+      } catch (error) {
+        setFormError(`Could not check for duplicate clinics. ${describeError(error)}`);
+        return;
+      } finally {
+        setChecking(false);
+      }
+    }
+    if (step === 1 && incompatible && !form.getValues('inventoryAck')) {
+      setError('inventoryAck', { message: 'Confirm that you want to continue without inventory management, or choose another plan.' });
+      return;
+    }
+    setStep(step + 1);
   };
 
   const submit = handleSubmit(
@@ -69,13 +146,17 @@ export function OnboardClinicPage() {
       once(async () => {
         setFormError(null);
         try {
-          const clinic = await onboard.mutateAsync(onboardFormToInput(raw));
+          const clinic = await onboard.mutateAsync({ ...onboardFormToInput(raw), inventoryAcknowledged: incompatible && raw.inventoryAck, reviewedDuplicateIds: reviewed });
           guard.allowLeave();
-          setCreated({ id: clinic.id, name: clinic.name });
+          setCreated(clinic);
         } catch (error) {
           setFormError(applyServerError(error, setError, SERVER_FIELDS));
           const firstField = Object.keys((error as { fieldErrors?: Record<string, string> }).fieldErrors ?? {})[0];
           if (firstField) setStep(stepOf(SERVER_FIELDS[firstField] ?? firstField));
+          if (isApiError(error) && error.code.startsWith('DUPLICATE_')) {
+            setStep(0);
+            void queryClient.invalidateQueries({ queryKey: queryKeys.clinics.all });
+          }
         }
       }),
     (invalid) => {
@@ -96,18 +177,51 @@ export function OnboardClinicPage() {
     return (
       <main className="narrow done">
         <PageTitle text="Clinic created" headingRef={doneHeading} />
-        <p>
-          <b>{created.name}</b> has been added to the clinic list.
-        </p>
-        <p>
-          Admin invite: <b>pending</b>. A real invite is a one-time link that expires in 24 hours.
-        </p>
+        <dl className="summary">
+          <div>
+            <dt>Clinic name</dt>
+            <dd>{created.name}</dd>
+          </div>
+          <div>
+            <dt>Clinic ID</dt>
+            <dd>{created.clinicCode}</dd>
+          </div>
+          <div>
+            <dt>Location</dt>
+            <dd>
+              {created.address}, {created.city}
+            </dd>
+          </div>
+          <div>
+            <dt>Subscription plan</dt>
+            <dd>{created.planName}</dd>
+          </div>
+          <div>
+            <dt>Duration</dt>
+            <dd>{created.durationMonths} months</dd>
+          </div>
+          <div>
+            <dt>Expiry date</dt>
+            <dd>{formatDate(created.expiry)}</dd>
+          </div>
+          <div>
+            <dt>Pharmacy</dt>
+            <dd>
+              {created.hasPharmacy ? 'In-house pharmacy' : 'No in-house pharmacy'} · Inventory: {inventoryText(created)}
+            </dd>
+          </div>
+          <div>
+            <dt>Admin invitation</dt>
+            <dd>Pending</dd>
+          </div>
+        </dl>
         {mockMode && (
           <p className="muted" role="note">
             Simulated invite (development mock): no email or message was actually sent.
           </p>
         )}
         <div className="actions">
+          <CopyClinicId clinicCode={created.clinicCode} label="Copy Clinic ID" />
           <Button onClick={() => navigate(`/clinics/${encodeURIComponent(created.id)}`)}>View clinic</Button>
           <Button variant="secondary" onClick={() => navigate('/clinics')}>
             Back to clinics
@@ -133,18 +247,77 @@ export function OnboardClinicPage() {
       <form className="onb" onSubmit={onSubmit} noValidate>
         {step === 0 && (
           <>
-            <Field label="Clinic name" error={errors.name?.message}>
-              {(p) => <input {...p} {...register('name')} autoFocus autoComplete="off" />}
-            </Field>
+            <div
+              className="suggest-wrap"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget)) setSuggesting(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setSuggesting(false);
+              }}
+            >
+              <Field label="Clinic name" error={errors.name?.message}>
+                {(p) => <input {...p} {...register('name', { onChange: () => setSuggesting(true) })} autoFocus autoComplete="off" />}
+              </Field>
+              {suggesting && nameMatches.length > 0 && <NameSuggestions matches={nameMatches} onOpen={openExisting} />}
+            </div>
             <Field label="Phone number" error={errors.phone?.message}>
               {(p) => <input {...p} {...register('phone')} type="tel" inputMode="tel" autoComplete="off" />}
             </Field>
+            {!confirmedDuplicate && phoneMatches.length > 0 && (
+              <PossibleDuplicate
+                title="Phone number already registered"
+                matches={phoneMatches}
+                canConfirm={canConfirm}
+                confirmed={phoneMatches.every((m) => reviewed.includes(m.id))}
+                onConfirm={() => confirmDifferent(phoneMatches)}
+                onOpen={openExisting}
+              />
+            )}
             <Field label="City" error={errors.city?.message}>
               {(p) => <input {...p} {...register('city')} autoComplete="off" />}
             </Field>
             <Field label="Address" error={errors.address?.message}>
               {(p) => <input {...p} {...register('address')} autoComplete="off" />}
             </Field>
+            {confirmedDuplicate && <AlreadyRegistered match={confirmedDuplicate} onOpen={openExisting} />}
+            {!confirmedDuplicate && sameName.length > 0 && (
+              <PossibleDuplicate
+                title="A clinic with this name is already registered"
+                matches={sameName}
+                canConfirm={canConfirm}
+                confirmed={sameName.every((m) => reviewed.includes(m.id))}
+                onConfirm={() => confirmDifferent(sameName)}
+                onOpen={openExisting}
+              />
+            )}
+            <fieldset className="field">
+              <legend>Does this clinic have an in-house pharmacy?</legend>
+              <div className="types">
+                {PHARMACY_OPTIONS.map((o) => (
+                  <label key={o.value} className={`type${values.pharmacy === o.value ? ' on' : ''}`}>
+                    <input
+                      type="radio"
+                      value={o.value}
+                      aria-invalid={errors.pharmacy ? true : undefined}
+                      {...register('pharmacy', {
+                        onChange: () => {
+                          clearErrors('pharmacy');
+                          setValue('inventoryAck', false);
+                        },
+                      })}
+                    />
+                    <b>{o.label}</b>
+                  </label>
+                ))}
+              </div>
+              {errors.pharmacy?.message && (
+                <small className="error" role="alert">
+                  {errors.pharmacy.message}
+                </small>
+              )}
+            </fieldset>
+            <p className="note">Clinic ID will be generated automatically on creation.</p>
           </>
         )}
 
@@ -168,7 +341,8 @@ export function OnboardClinicPage() {
                           const next = activePlans.find((x) => x.id === e.target.value);
                           const current = Number(form.getValues('durationMonths'));
                           if (!next || !offeredMonths(next).includes(current as Duration)) setValue('durationMonths', '');
-                          clearErrors(['planId', 'durationMonths']);
+                          setValue('inventoryAck', false);
+                          clearErrors(['planId', 'durationMonths', 'inventoryAck']);
                         },
                       })}
                     >
@@ -181,6 +355,35 @@ export function OnboardClinicPage() {
                     </select>
                   )}
                 </Field>
+                {incompatible && (
+                  <div className="dup" role="group" aria-label="Plan has no inventory management">
+                    <b>{plan.name} does not include Inventory &amp; Medicine Billing</b>
+                    <small>This clinic has an in-house pharmacy. On this plan, inventory stays disabled.</small>
+                    {!activePlans.some((x) => x.features.inventory) && <small>No active plan currently includes it.</small>}
+                    <CheckField {...register('inventoryAck', { onChange: () => clearErrors('inventoryAck') })} aria-invalid={errors.inventoryAck ? true : undefined}>
+                      Continue without inventory management
+                    </CheckField>
+                    {errors.inventoryAck?.message && (
+                      <small className="error" role="alert">
+                        {errors.inventoryAck.message}
+                      </small>
+                    )}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="small"
+                      onClick={() => {
+                        setValue('planId', '');
+                        setValue('durationMonths', '');
+                        setValue('inventoryAck', false);
+                        clearErrors('inventoryAck');
+                        form.setFocus('planId');
+                      }}
+                    >
+                      Choose another plan
+                    </Button>
+                  </div>
+                )}
                 <div className="field">
                   <span id="dur-label">Subscription duration</span>
                   {plan ? (
@@ -235,9 +438,11 @@ export function OnboardClinicPage() {
             <Field label="Mobile number" error={errors.adminMobile?.message} hint="10-digit Indian mobile number">
               {(p) => <input {...p} {...register('adminMobile')} inputMode="numeric" maxLength={10} autoComplete="off" />}
             </Field>
+            {mobileConflicts.length > 0 && <AccountConflict conflicts={mobileConflicts} what="mobile number" />}
             <Field label="Email address" error={errors.adminEmail?.message}>
               {(p) => <input {...p} {...register('adminEmail')} type="email" autoComplete="off" />}
             </Field>
+            {emailConflicts.length > 0 && <AccountConflict conflicts={emailConflicts} what="email address" />}
             <fieldset className="field">
               <legend>Admin type</legend>
               <div className="types">
@@ -286,15 +491,19 @@ export function OnboardClinicPage() {
             </dl>
             <p className="note">
               {mockMode
-                ? 'Development mock: the invite is only simulated and no email or message is sent. A real invite is a one-time link that expires in 24 hours.'
-                : 'The admin receives a one-time invite link that expires in 24 hours.'}
+                ? 'Development mock: the invite is only simulated and no email or message is sent. A real invite is a one-time link, expiring in 24 hours, to set a password and enrol 2FA.'
+                : 'The admin receives a one-time invite link, expiring in 24 hours, to set a password and enrol 2FA.'}
             </p>
           </>
         )}
 
         <FormError message={formError} />
         <div className="actions">
-          <Button type="submit" loading={onboard.isPending} disabled={step === 1 && plans.data !== undefined && activePlans.length === 0}>
+          <Button
+            type="submit"
+            loading={onboard.isPending || checking}
+            disabled={(step === 0 && confirmedDuplicate !== undefined) || (step === 1 && plans.data !== undefined && activePlans.length === 0)}
+          >
             {step === 2 ? (onboard.isPending ? 'Creating…' : 'Create Clinic & Invite Admin') : 'Continue'}
           </Button>
           {step > 0 && (
